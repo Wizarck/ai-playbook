@@ -350,6 +350,49 @@ def test_settings_json_in_sync_is_byte_noop(
     assert any("identical, no write" in c for c in result2.changes)
 
 
+def test_settings_json_of_a_v0_25_0_consumer_converges_on_the_shipped_template(
+    fake_consumer: Path,
+) -> None:
+    """`bootstrap --update` carries a consumer seeded with a bare `python` (v0.25.0 and
+    earlier) to the shipped template's interpreter-resolving commands. The playbook is the
+    real repo, so the template is the real one."""
+    repo = Path(__file__).resolve().parents[1]
+    template = json.loads(
+        (repo / "templates/new-project/.claude/settings.json.tmpl")
+        .read_text(encoding="utf-8").replace("{{PROJECT_BANK}}", "myproj")
+    )
+    secrets = '[ -n "$AIPLAYBOOK_SECRETS_ENV" ] && sops exec-env "$AIPLAYBOOK_SECRETS_ENV" '
+    legacy = json.loads(json.dumps(template))  # the same hooks, seeded the v0.25.0 way
+    seeded = {
+        "SessionStart": secrets + "'python \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/inject_context.py\" "
+        "--consumer-root \"$CLAUDE_PROJECT_DIR\" --bank-id myproj' 2>/dev/null || true",
+        "openspec-apply-enforce.py": 'python "$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py"',
+        "hook_dispatcher.py":
+            'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/hook_dispatcher.py" PreToolUse',
+        "caveman-reinforce.rule.py":
+            'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py"',
+        "ponytail-reinforce.rule.py":
+            'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/ponytail-reinforce.rule.py"',
+    }
+    for event, entries in legacy["hooks"].items():
+        for entry in entries:
+            for hook in entry["hooks"]:
+                key = "SessionStart" if event == "SessionStart" else hook["command"].rsplit("/", 1)[-1].split('"')[0]
+                hook["command"] = seeded[key]
+    # one hook of the consumer's own rides along and must come out untouched
+    legacy["hooks"]["Stop"] = [{"hooks": [{"type": "command", "command": 'python "$CLAUDE_PROJECT_DIR/mine.py"'}]}]
+    dest = fake_consumer / ".claude" / "settings.json"
+    _write_lf(dest, json.dumps(legacy, indent=2) + "\n")
+
+    result = _managed_files.apply_managed_files(
+        consumer_root=fake_consumer, playbook_root=repo, bundle={"schema": "ai-playbook-config/v1", "settings": {}},
+    )
+    assert result.ok, result.changes
+    merged = json.loads(dest.read_text(encoding="utf-8"))
+    assert merged["hooks"].pop("Stop")[0]["hooks"][0]["command"] == 'python "$CLAUDE_PROJECT_DIR/mine.py"'
+    assert merged["hooks"] == template["hooks"]
+
+
 # ---------------------------------------------------------------------------
 # apply_managed_files — compare-and-swap (optimistic concurrency)
 # ---------------------------------------------------------------------------

@@ -97,6 +97,122 @@ def test_required_hooks_found_wrapped_or_chained() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Interpreter resolver: one constant, shared by every command the playbook seeds
+# ---------------------------------------------------------------------------
+
+_ENFORCE_TARGET = '"$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py"'
+_DISPATCH_TARGET = '"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/hook_dispatcher.py" PreToolUse'
+_CAVEMAN_TARGET = '"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py"'
+_PONYTAIL_TARGET = '"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/ponytail-reinforce.rule.py"'
+# What v0.25.0 and earlier seeded: the interpreter is a bare `python`.
+_LEGACY_SESSION_START = (
+    '[ -n "$AIPLAYBOOK_SECRETS_ENV" ] && sops exec-env "$AIPLAYBOOK_SECRETS_ENV" '
+    "'python \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/inject_context.py\" "
+    "--consumer-root \"$CLAUDE_PROJECT_DIR\" --bank-id demo' 2>/dev/null || true"
+)
+_LEGACY_TO_RESOLVED = [
+    (f"python {_ENFORCE_TARGET}", sm.REQUIRED_PRE_TOOL_USE_COMMAND),
+    (f"python {_DISPATCH_TARGET}", sm.DISPATCHER_PRE_TOOL_USE_COMMAND),
+    (f"python {_CAVEMAN_TARGET}", sm.python_hook_command(_CAVEMAN_TARGET)),
+    (f"python {_PONYTAIL_TARGET}", sm.python_hook_command(_PONYTAIL_TARGET)),
+    (_LEGACY_SESSION_START, sm.session_start_command("demo")),
+]
+
+
+def test_resolver_is_one_single_quote_free_line_that_exits_2() -> None:
+    r = sm.HOOK_PYTHON_RESOLVER
+    # no single quote: `sops exec-env` takes the SessionStart command inside a single-quoted string
+    assert "'" not in r
+    assert "\n" not in r
+    # python3 first, then python; each candidate is RUN, not looked up
+    assert r.startswith("for PY in python3 python; do ")
+    assert '"$PY" -c "import sys; sys.exit(sys.version_info < (3, 11))" >/dev/null 2>&1 && break' in r
+    assert r.endswith(f'[ -n "$PY" ] || {{ echo "{sm.HOOK_PYTHON_MISSING}" >&2; exit 2; }}; ')
+    assert "\n" not in sm.HOOK_PYTHON_MISSING
+    assert "3.11" in sm.HOOK_PYTHON_MISSING
+    assert "FIX:" in sm.HOOK_PYTHON_MISSING
+
+
+def test_python_hook_command_is_the_resolver_plus_exec() -> None:
+    assert sm.python_hook_command('"a.py" arg') == sm.HOOK_PYTHON_RESOLVER + 'exec "$PY" "a.py" arg'
+
+
+@pytest.mark.parametrize(("target", "script"), [
+    (_ENFORCE_TARGET, "openspec-apply-enforce.py"),
+    (_DISPATCH_TARGET, "hook_dispatcher.py"),
+    (_CAVEMAN_TARGET, "caveman-reinforce.rule.py"),
+    (_PONYTAIL_TARGET, "ponytail-reinforce.rule.py"),
+])
+def test_resolved_command_keeps_its_script_identity(target: str, script: str) -> None:
+    """Dedupe, `has_hook` and the dispatcher widening all key on the script's basename; the
+    resolver text in front of it must not make a second script token or hide the real one."""
+    cmd = sm.python_hook_command(target)
+    assert sm.command_identity(cmd) == script
+    assert sm._script_tokens(cmd) == [script]
+    assert sm.anchor_command(cmd) == cmd  # already anchored: the anchoring rewrite leaves it alone
+
+
+def test_session_start_command_keeps_its_identity_and_stays_a_gated_no_op() -> None:
+    cmd = sm.session_start_command("demo")
+    assert sm.command_identity(cmd) == "inject_context.py"
+    # the guard comes first: with no AIPLAYBOOK_SECRETS_ENV nothing else, resolver included, ever runs
+    assert cmd.startswith('[ -n "$AIPLAYBOOK_SECRETS_ENV" ] && sops exec-env "$AIPLAYBOOK_SECRETS_ENV" \'')
+    assert cmd.index(sm.HOOK_PYTHON_RESOLVER) > cmd.index("sops exec-env")
+    # and its failures stay quiet: the resolver is behind the whole command's redirect and `|| true`
+    assert cmd.endswith("' 2>/dev/null || true")
+    assert "--bank-id demo" in cmd
+
+
+@pytest.mark.parametrize(("legacy", "resolved"), _LEGACY_TO_RESOLVED)
+def test_resolve_python_command_upgrades_the_seeded_commands(legacy: str, resolved: str) -> None:
+    assert sm.resolve_python_command(legacy) == resolved
+    assert sm.resolve_python_command(resolved) == resolved  # idempotent
+
+
+@pytest.mark.parametrize("command", [
+    'python "$CLAUDE_PROJECT_DIR/.claude/hooks/mine.py"',  # not a playbook script
+    'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/x.py" --flag',  # arguments the playbook never seeded
+    'python3 "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/hook_dispatcher.py" PreToolUse',  # their own interpreter
+    '"$CLAUDE_PROJECT_DIR/.venv/bin/python" "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/hook_dispatcher.py" PreToolUse',
+    f"python {_CAVEMAN_TARGET} && echo done",  # wrapped
+    f"cd /x || exit 0; python {_CAVEMAN_TARGET}",
+    f'sh -c "python {_CAVEMAN_TARGET}"',
+    "python .ai-playbook/scripts/rules/caveman-reinforce.rule.py",  # relative: anchoring comes first
+    _LEGACY_SESSION_START.replace("--bank-id demo", "--bank-id demo; rm -rf x"),
+    "echo hi",
+    "",
+])
+def test_resolve_python_command_leaves_everything_else_alone(command: str) -> None:
+    assert sm.resolve_python_command(command) == command
+
+
+def test_resolve_python_hook_commands_rewrites_only_commands_and_does_not_mutate() -> None:
+    legacy = {
+        "model": "x",
+        "hooks": {
+            "PreToolUse": [{"matcher": "Edit", "hooks": [
+                {"type": "command", "command": f"python {_ENFORCE_TARGET}", "timeout": 10},
+                {"type": "command", "command": "echo mine"},
+                {"type": "other"},
+            ]}, "not-a-dict"],
+            "Stop": "not-a-list",
+        },
+    }
+    snapshot = json.loads(json.dumps(legacy))
+    out = sm.resolve_python_hook_commands(legacy)
+    assert legacy == snapshot
+    assert out["model"] == "x"
+    assert out["hooks"]["Stop"] == "not-a-list"
+    assert out["hooks"]["PreToolUse"][1] == "not-a-dict"
+    assert out["hooks"]["PreToolUse"][0] == {"matcher": "Edit", "hooks": [
+        {"type": "command", "command": sm.REQUIRED_PRE_TOOL_USE_COMMAND, "timeout": 10},
+        {"type": "command", "command": "echo mine"},
+        {"type": "other"},
+    ]}
+    assert sm.resolve_python_hook_commands({"model": "x"}) == {"model": "x"}
+
+
+# ---------------------------------------------------------------------------
 # Dispatcher matcher covers every tool a pretooluse rule acts on
 # ---------------------------------------------------------------------------
 
@@ -211,6 +327,11 @@ _LAYOUTS = {
     "no matcher": (_pre((None, [_D])), [None]),
     "canonical": (_pre(("Edit|Write|MultiEdit|Bash", [_ENFORCE]), (_CANON, [_D])),
                   ["Edit|Write|MultiEdit|Bash", _CANON]),
+    # seeded by v0.25.0 and earlier: a bare `python` is still a bare dispatcher, so it still widens
+    "bare-python dispatcher": (
+        _pre(("Edit|Write|MultiEdit|Bash", [_ENFORCE]),
+             ("Edit|Write|MultiEdit|Bash", [f"python {_DISPATCH_TARGET}"])),
+        ["Edit|Write|MultiEdit|Bash", _CANON]),
 }
 
 

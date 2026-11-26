@@ -14,6 +14,7 @@ SPEC = importlib.util.spec_from_file_location(
 assert SPEC and SPEC.loader
 _cs = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(_cs)
+_sm = _cs._settings_merge()  # the one module that builds hook commands
 
 
 def _make_consumer(tmp_path: Path, *, with_agents: bool = True, with_claude_dir: bool = True) -> Path:
@@ -33,7 +34,7 @@ def _canonical_settings() -> dict:
                     "hooks": [
                         {
                             "type": "command",
-                            "command": 'python "$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py"',
+                            "command": _sm.REQUIRED_PRE_TOOL_USE_COMMAND,
                             "timeout": 10,
                         }
                     ],
@@ -197,16 +198,12 @@ def test_apply_bootstraps_claude_dir_if_missing(tmp_path: Path) -> None:
 # These tests pin that contract.
 
 
+_CAVEMAN_TARGET = '"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py"'
+_CAVEMAN_CMD = _sm.python_hook_command(_CAVEMAN_TARGET)
+
+
 def _caveman_userpromptsubmit_entry() -> dict:
-    return {
-        "hooks": [
-            {
-                "type": "command",
-                "command": 'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py"',
-                "timeout": 5,
-            }
-        ]
-    }
+    return {"hooks": [{"type": "command", "command": _CAVEMAN_CMD, "timeout": 5}]}
 
 
 def _canonical_settings_with_caveman() -> dict:
@@ -260,9 +257,7 @@ def test_apply_adds_openspec_without_touching_caveman_userpromptsubmit(tmp_path:
         for h in (entry.get("hooks") or [])
     )
     # caveman UserPromptSubmit preserved byte-for-byte
-    assert new["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"] == (
-        'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py"'
-    )
+    assert new["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"] == _CAVEMAN_CMD
 
 
 # --- cwd-independent hook commands ----------------------------------------------
@@ -300,9 +295,8 @@ def test_apply_anchors_relative_hook_commands_then_validates(tmp_path: Path) -> 
     settings.write_text(json.dumps(_settings_with_relative_hooks()), encoding="utf-8")
     assert _cs.apply(dry_run=False, cwd=root) == 0
     hooks = json.loads(settings.read_text(encoding="utf-8"))["hooks"]
-    assert hooks["UserPromptSubmit"][0]["hooks"][0]["command"] == (
-        'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py"'
-    )
+    # anchored first, then given the interpreter resolver
+    assert hooks["UserPromptSubmit"][0]["hooks"][0]["command"] == _CAVEMAN_CMD
     assert hooks["SessionStart"][0]["hooks"][0]["command"] == (
         'sops exec-env "$CLAUDE_PROJECT_DIR/../acme/secrets/secrets.env" -- '
         'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/inject_context.py" --bank-id x 2>/dev/null || true'
@@ -328,6 +322,84 @@ def test_relative_hook_in_the_non_preferred_settings_file_is_caught_and_anchored
     cmd = json.loads(main.read_text(encoding="utf-8"))["hooks"]["SessionStart"][0]["hooks"][0]["command"]
     assert '"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/inject_context.py"' in cmd
     assert _cs.validate(root) == 0
+
+
+# --- interpreter resolution ------------------------------------------------------
+#
+# A bare `python` exits 127 where only `python3` exists, and Claude Code ignores
+# every exit code but 0 and 2: the rules silently never run. Older consumers
+# carry that command in their settings; `validate` names it, `apply` heals it.
+
+_LEGACY_ENFORCE = 'python "$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py"'
+_LEGACY_CAVEMAN = f"python {_CAVEMAN_TARGET}"
+
+
+def _legacy_settings() -> dict:
+    s = {"hooks": {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit", "hooks": [
+        {"type": "command", "command": _LEGACY_ENFORCE, "timeout": 10}]}]}}
+    s["hooks"]["UserPromptSubmit"] = [{"hooks": [{"type": "command", "command": _LEGACY_CAVEMAN, "timeout": 5}]}]
+    return s
+
+
+def test_validate_flags_a_bare_python_hook_command(tmp_path: Path, capsys) -> None:
+    root = _make_consumer(tmp_path)
+    (root / ".claude" / "settings.json").write_text(json.dumps(_legacy_settings()), encoding="utf-8")
+    assert _cs.validate(root) == 1
+    err = capsys.readouterr().err
+    assert "bare `python`" in err
+    assert "claude-settings.rule.py apply" in err
+    assert _LEGACY_ENFORCE in err
+    assert _LEGACY_CAVEMAN in err
+
+
+def test_apply_resolves_the_interpreter_then_validates_and_is_idempotent(tmp_path: Path) -> None:
+    root = _make_consumer(tmp_path)
+    settings = root / ".claude" / "settings.json"
+    settings.write_text(json.dumps(_legacy_settings()), encoding="utf-8")
+    assert _cs.apply(dry_run=False, cwd=root) == 0
+    hooks = json.loads(settings.read_text(encoding="utf-8"))["hooks"]
+    assert hooks["PreToolUse"][0]["hooks"][0] == {
+        "type": "command", "command": _sm.REQUIRED_PRE_TOOL_USE_COMMAND, "timeout": 10}
+    assert hooks["PreToolUse"][0]["matcher"] == "Edit|Write|MultiEdit"
+    assert hooks["UserPromptSubmit"][0]["hooks"][0]["command"] == _CAVEMAN_CMD
+    assert _cs.validate(root) == 0
+    before = settings.read_text(encoding="utf-8")
+    assert _cs.apply(dry_run=False, cwd=root) == 0
+    assert settings.read_text(encoding="utf-8") == before
+
+
+def test_apply_resolves_a_bare_python_hook_in_the_other_settings_file_too(tmp_path: Path) -> None:
+    """Claude Code runs the hooks of settings.json AND settings.local.json."""
+    root = _make_consumer(tmp_path)
+    (root / ".claude" / "settings.local.json").write_text(json.dumps(_canonical_settings()), encoding="utf-8")
+    main = root / ".claude" / "settings.json"
+    main.write_text(json.dumps(_legacy_settings()), encoding="utf-8")
+    assert _cs.validate(root) == 1
+    assert _cs.apply(dry_run=False, cwd=root) == 0
+    cmds = [h["command"] for ev in json.loads(main.read_text(encoding="utf-8"))["hooks"].values()
+            for e in ev for h in e["hooks"]]
+    assert _LEGACY_ENFORCE not in cmds
+    assert _LEGACY_CAVEMAN not in cmds
+    assert _cs.validate(root) == 0
+
+
+@pytest.mark.parametrize("command", [
+    'python "$CLAUDE_PROJECT_DIR/.claude/hooks/mine.py"',  # the consumer's own hook
+    'python3 "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/hook_dispatcher.py" PreToolUse',  # an interpreter they chose
+    '"$CLAUDE_PROJECT_DIR/.venv/bin/python" "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/x.rule.py"',
+    'cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0; python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/inject_context.py"',
+    _LEGACY_CAVEMAN + " && echo done",  # wrapped
+    "echo hi",
+])
+def test_apply_leaves_other_python_commands_alone(tmp_path: Path, command: str, capsys) -> None:
+    root = _make_consumer(tmp_path)
+    s = _canonical_settings()
+    s["hooks"]["Stop"] = [{"hooks": [{"type": "command", "command": command}]}]
+    settings = root / ".claude" / "settings.json"
+    settings.write_text(json.dumps(s), encoding="utf-8")
+    assert _cs.validate(root) == 0, capsys.readouterr().err
+    assert _cs.apply(dry_run=False, cwd=root) == 0
+    assert json.loads(settings.read_text(encoding="utf-8"))["hooks"]["Stop"][0]["hooks"][0]["command"] == command
 
 
 def test_relative_hook_really_breaks_outside_project_root_and_anchor_fixes_it(tmp_path: Path) -> None:

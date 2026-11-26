@@ -5,7 +5,9 @@ playbook's required hooks in `.claude/settings.json` (or its `.local.json`
 variant). The canonical hook surface is `templates/new-project/.claude/settings.json.tmpl`
 in the playbook submodule; at minimum the PreToolUse matcher
 `Edit|Write|MultiEdit` MUST wire `.claude/hooks/openspec-apply-enforce.py`, and
-every hook command MUST be cwd-independent (anchored to `$CLAUDE_PROJECT_DIR`).
+every hook command MUST be cwd-independent (anchored to `$CLAUDE_PROJECT_DIR`)
+and resolve its own interpreter (`python3`, then `python`, 3.11+) instead of
+running a bare `python`.
 
 `apply` performs an idempotent deep-merge of the missing declarations into the
 existing JSON, preserving user-added keys (formatters, telemetry, custom
@@ -36,9 +38,10 @@ SKIP_ENV = "AIPLAYBOOK_CLAUDE_SETTINGS_SKIP"
 # templates/new-project/.claude/settings.json.tmpl. The SessionStart hook in
 # the template carries a project-specific SOPS path and a `{{PROJECT_BANK}}`
 # placeholder, so it cannot be auto-merged generically — the rule requires
-# only the PreToolUse matcher, which is the LLM-agnostic invariant.
+# only the PreToolUse matcher, which is the LLM-agnostic invariant. The command
+# itself (interpreter resolver included) lives in `_settings_merge`, the one
+# place that builds hook commands.
 REQUIRED_PRE_TOOL_USE_MATCHER = "Edit|Write|MultiEdit"
-REQUIRED_PRE_TOOL_USE_COMMAND = 'python "$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py"'
 REQUIRED_PRE_TOOL_USE_TIMEOUT = 10
 
 
@@ -110,18 +113,31 @@ def _hook_files(root: Path):
             yield p, data
 
 
-def _relative_hook_commands(settings: dict[str, Any]) -> list[str]:
-    """Hook commands whose paths still resolve against the session's cwd."""
-    anchor = _settings_merge().anchor_command
+def _resolve_python_hook_commands(settings: dict[str, Any]) -> dict[str, Any]:
+    return _settings_merge().resolve_python_hook_commands(settings)
+
+
+def _commands_rewritten_by(settings: dict[str, Any], rewrite: Any) -> list[str]:
+    """``event: command`` for each hook command the ``rewrite`` would change."""
     hooks = settings.get("hooks")
     out: list[str] = []
     for event, entries in (hooks.items() if isinstance(hooks, dict) else []):
         for entry in entries if isinstance(entries, list) else []:
             for h in (entry.get("hooks") or []) if isinstance(entry, dict) else []:
                 cmd = h.get("command") if isinstance(h, dict) else None
-                if isinstance(cmd, str) and anchor(cmd) != cmd:
+                if isinstance(cmd, str) and rewrite(cmd) != cmd:
                     out.append(f"{event}: {cmd}")
     return out
+
+
+def _relative_hook_commands(settings: dict[str, Any]) -> list[str]:
+    """Hook commands whose paths still resolve against the session's cwd."""
+    return _commands_rewritten_by(settings, _settings_merge().anchor_command)
+
+
+def _bare_python_hook_commands(settings: dict[str, Any]) -> list[str]:
+    """Playbook hook commands that still run a bare `python` (no interpreter resolver)."""
+    return _commands_rewritten_by(settings, _settings_merge().resolve_python_command)
 
 
 def _has_required_pretooluse(settings: dict[str, Any]) -> bool:
@@ -214,6 +230,18 @@ def validate(cwd: Path | None = None) -> int:
             for cmd in relative:
                 print(f"   - {cmd}", file=sys.stderr)
             rc = 1
+        bare = _bare_python_hook_commands(data)
+        if bare:
+            _emit_error(
+                why="hook command runs a bare `python` (exit 127 where only python3 exists; "
+                "a Python older than 3.11 makes the rules fail open)",
+                where=str(hook_file),
+                fix="run `python3 .ai-playbook/scripts/rules/claude-settings.rule.py apply` "
+                "to resolve python3 / python 3.11+ inside the command.",
+            )
+            for cmd in bare:
+                print(f"   - {cmd}", file=sys.stderr)
+            rc = 1
 
     return rc
 
@@ -237,7 +265,7 @@ def _merge_required_pretooluse(settings: dict[str, Any]) -> dict[str, Any]:
 
     required_hook_obj = {
         "type": "command",
-        "command": REQUIRED_PRE_TOOL_USE_COMMAND,
+        "command": _settings_merge().REQUIRED_PRE_TOOL_USE_COMMAND,
         "timeout": REQUIRED_PRE_TOOL_USE_TIMEOUT,
     }
 
@@ -299,16 +327,16 @@ def apply(*, dry_run: bool, cwd: Path | None = None) -> int:
             print(f"error: cannot read {path}: {exc}", file=sys.stderr)
             return 2
 
-    merged = _anchor_hook_commands(_merge_required_pretooluse(existing))
+    merged = _resolve_python_hook_commands(_anchor_hook_commands(_merge_required_pretooluse(existing)))
     writes: list[tuple[Path, dict[str, Any]]] = []
     if not (merged == existing and _has_required_pretooluse(existing)):
         writes.append((path, merged))
     # Claude Code merges both settings files, so hooks in the other one run too.
     for other, data in _hook_files(root):
         if other != path:
-            anchored = _anchor_hook_commands(data)
-            if anchored != data:
-                writes.append((other, anchored))
+            healed = _resolve_python_hook_commands(_anchor_hook_commands(data))
+            if healed != data:
+                writes.append((other, healed))
 
     if not writes:
         print(f"ok: {path} already declares required hooks (no-op)")

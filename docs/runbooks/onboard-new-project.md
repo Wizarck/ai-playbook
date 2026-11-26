@@ -348,6 +348,10 @@ git add scripts/install-playbook-hooks.sh scripts/git-hooks/
 **Cause**: neither `python -m pre_commit` nor a `pre-commit` executable is reachable from the hook, so the commit went through unchecked.
 **Fix**: `pipx install pre-commit` (or `python -m pip install pre-commit`), then check what went in unchecked with `pre-commit run --all-files`.
 
+### Symptom: a prompt or tool call is refused with `ai-playbook hook: Python 3.11+ not found`
+**Cause**: every hook the playbook seeds resolves its own interpreter (`python3`, then `python`, the first that runs and reports 3.11+). None of them did on the `PATH` Claude Code was started with, so the hook exits 2 rather than silently doing nothing, as a bare `python` (exit 127) used to. A `python3` that is older than 3.11, or a Windows Store stub, is skipped on purpose.
+**Fix**: install Python 3.11+ (`brew install python@3.12`, `uv python install 3.12`, python.org), make sure `python3 --version` or `python --version` prints 3.11+ in the shell that launches Claude Code, and restart Claude Code. See [claude-settings](../rules/claude-settings.rule.md) §Interpreter resolution.
+
 ### Symptom: SOPS path mismatch on the SessionStart hook
 **Cause**: the repo is not co-located with `project-d/` where the canonical CF Access creds live.
 **Fix**: edit `.claude/settings.json` and replace

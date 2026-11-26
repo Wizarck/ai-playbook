@@ -2,6 +2,39 @@
 
 All notable changes to `ai-playbook` are documented here. Semver.
 
+## [Unreleased]
+
+### Fixed
+- **Seeded hooks no longer silently do nothing where `python` is missing or too old.** All five hook commands
+  of `templates/new-project/.claude/settings.json.tmpl` (the `SessionStart` recall, the `PreToolUse`
+  `openspec-apply-enforce` and `hook_dispatcher`, the `UserPromptSubmit` `caveman-reinforce` and
+  `ponytail-reinforce`) began with a bare `python`. Where only `python3` exists (macOS, many Linux) the shell
+  exits 127, and Claude Code treats every exit code except 0 and 2 as a non-blocking error: the secrets, apply,
+  Jira and termination gates never ran, with nothing on screen. A Python older than 3.11 was as bad:
+  `secrets_scan.py` cannot parse its regexes there, and the rule's error handling lets the write through.
+  Every command now starts with an inline resolver (`HOOK_PYTHON_RESOLVER` in
+  `scripts/_renderers/_settings_merge.py`, the one source; the template carries the same text and a test pins
+  it). It RUNS `python3`, then `python`, with a version check, so a Windows Store `python3` stub that exists but
+  fails is skipped; the first that reports 3.11+ runs the script (`exec`), and with none the command prints one
+  line to stderr and exits 2 (blocking, loud). The resolver is inline rather than a file in the submodule so a
+  missing submodule still ends in Python's own exit 2 on the missing script, never a 127. `SessionStart` stays a
+  silent no-op unless `AIPLAYBOOK_SECRETS_ENV` is set, and stays quiet when it is. The version check costs one
+  interpreter start (roughly 10 to 20 ms) per hook.
+- **Existing consumers get the resolver on the next reconcile.** `bootstrap --update` (the settings renderer) and
+  `claude-settings.rule.py apply` rewrite the playbook's own bare-`python` commands, exactly as earlier versions
+  seeded them, and `claude-settings.rule.py validate` now exits 1 naming each one. A hook you wrote, a `python3`
+  or venv interpreter you chose, or a wrapper around a playbook script is never touched. A consumer whose bundle
+  has no `settings` key (a `migrate_to_bundle` bundle) runs `python3 .ai-playbook/scripts/rules/claude-settings.rule.py apply`
+  instead; see `docs/runbooks/upgrade-playbook-pin.md`.
+
+### Changed
+- **A machine with no Python 3.11+ is now told so.** The `UserPromptSubmit` and `PreToolUse` hooks refuse the
+  prompt or the tool call (exit 2) with `ai-playbook hook: Python 3.11+ not found (tried python3, python). FIX: ...`
+  instead of doing nothing silently. The two reinforcement scripts themselves still never block; only the command
+  in front of them can, and only when no usable Python exists.
+- `claude-settings.rule.py` takes the required `PreToolUse` command from `_settings_merge` instead of keeping a
+  second copy of it.
+
 ## [0.25.0] — 2026-11-09 — no project names in the playbook; SessionStart reads secrets from $AIPLAYBOOK_SECRETS_ENV
 
 ### Fixed

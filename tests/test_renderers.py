@@ -16,7 +16,14 @@ from scripts._renderers import (
     render_pre_commit,
     render_settings_json,
 )
-from scripts._renderers._settings_merge import DISPATCHER_PRE_TOOL_USE_MATCHER, anchor_command
+from scripts._renderers._settings_merge import (
+    DISPATCHER_PRE_TOOL_USE_COMMAND,
+    DISPATCHER_PRE_TOOL_USE_MATCHER,
+    REQUIRED_PRE_TOOL_USE_COMMAND,
+    anchor_command,
+    python_hook_command,
+    session_start_command,
+)
 from scripts._template_classifier import compute_sha
 
 # ---------------------------------------------------------------------------
@@ -839,17 +846,13 @@ _SETTINGS_TMPL_WITH_BASH = json.dumps({
             {
                 "matcher": "Edit|Write|MultiEdit|Bash",
                 "hooks": [
-                    {"type": "command",
-                     "command": 'python "$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py"',
-                     "timeout": 10},
+                    {"type": "command", "command": REQUIRED_PRE_TOOL_USE_COMMAND, "timeout": 10},
                 ],
             },
             {
                 "matcher": DISPATCHER_PRE_TOOL_USE_MATCHER,
                 "hooks": [
-                    {"type": "command",
-                     "command": 'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/hook_dispatcher.py" PreToolUse',
-                     "timeout": 10},
+                    {"type": "command", "command": DISPATCHER_PRE_TOOL_USE_COMMAND, "timeout": 10},
                 ],
             },
         ]
@@ -984,13 +987,72 @@ def test_settings_json_anchors_cwd_relative_hook_commands() -> None:
     )
     hooks = json.loads(out)["hooks"]
     cmds = [h["command"] for ev in hooks.values() for e in ev for h in e["hooks"]]
-    assert 'python "$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py"' in cmds
-    assert 'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py"' in cmds
+    assert REQUIRED_PRE_TOOL_USE_COMMAND in cmds
+    assert python_hook_command('"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py"') in cmds
     assert sum("openspec-apply-enforce.py" in c for c in cmds) == 1
     # Converged: re-rendering is a byte-level no-op.
     assert render_settings_json(
         template=_SETTINGS_TMPL_WITH_BASH, substitutions={},
         bundle={"settings": {}}, current_text=out,
+    ) == out
+
+
+_LEGACY_BARE_PYTHON = {
+    "PreToolUse": [
+        {"matcher": "Edit|Write|MultiEdit|Bash", "hooks": [
+            {"type": "command",
+             "command": 'python "$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py"', "timeout": 10},
+            {"type": "command", "command": 'python "$CLAUDE_PROJECT_DIR/.claude/hooks/mine.py"', "timeout": 10},
+        ]},
+        {"matcher": DISPATCHER_PRE_TOOL_USE_MATCHER, "hooks": [
+            {"type": "command",
+             "command": 'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/hook_dispatcher.py" PreToolUse',
+             "timeout": 10},
+        ]},
+    ],
+    "UserPromptSubmit": [{"hooks": [
+        {"type": "command",
+         "command": 'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py"', "timeout": 5},
+        {"type": "command",
+         "command": 'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/ponytail-reinforce.rule.py"', "timeout": 5},
+    ]}],
+    "SessionStart": [{"hooks": [
+        {"type": "command",
+         "command": '[ -n "$AIPLAYBOOK_SECRETS_ENV" ] && sops exec-env "$AIPLAYBOOK_SECRETS_ENV" '
+                    "'python \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/inject_context.py\" "
+                    "--consumer-root \"$CLAUDE_PROJECT_DIR\" --bank-id demo' 2>/dev/null || true",
+         "timeout": 60},
+    ]}],
+}
+
+
+def test_settings_json_resolves_the_interpreter_of_legacy_playbook_hooks() -> None:
+    """A consumer seeded by v0.25.0 or earlier runs a bare `python`: exit 127 where only
+    `python3` exists, and rules that fail open on Python < 3.11. The reconcile swaps in the
+    resolver for the playbook's own commands, and for nothing else."""
+    current = json.dumps({"hooks": _LEGACY_BARE_PYTHON}) + "\n"
+    out = render_settings_json(
+        template=_SETTINGS_TMPL_WITH_BASH, substitutions={}, bundle={"settings": {}}, current_text=current,
+    )
+    hooks = json.loads(out)["hooks"]
+    cmds = {ev: [h["command"] for e in entries for h in e["hooks"]] for ev, entries in hooks.items()}
+    assert cmds["PreToolUse"] == [
+        REQUIRED_PRE_TOOL_USE_COMMAND,
+        'python "$CLAUDE_PROJECT_DIR/.claude/hooks/mine.py"',  # the consumer's own hook: untouched
+        DISPATCHER_PRE_TOOL_USE_COMMAND,
+    ]
+    assert cmds["UserPromptSubmit"] == [
+        python_hook_command('"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py"'),
+        python_hook_command('"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/ponytail-reinforce.rule.py"'),
+    ]
+    assert cmds["SessionStart"] == [session_start_command("demo")]
+    # matchers, timeouts and order survive
+    matchers = [e.get("matcher") for e in hooks["PreToolUse"]]
+    assert matchers == ["Edit|Write|MultiEdit|Bash", DISPATCHER_PRE_TOOL_USE_MATCHER]
+    assert hooks["SessionStart"][0]["hooks"][0]["timeout"] == 60
+    # converged: re-rendering is a byte-level no-op
+    assert render_settings_json(
+        template=_SETTINGS_TMPL_WITH_BASH, substitutions={}, bundle={"settings": {}}, current_text=out,
     ) == out
 
 

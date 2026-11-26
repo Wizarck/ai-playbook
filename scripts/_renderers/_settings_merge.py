@@ -7,24 +7,84 @@ content — only ENSURE that a required hook exists, deduping by the command's
 script identity (basename) rather than by an exact matcher string. Matching by
 basename is what lets the canonical template's ``Edit|Write|MultiEdit|Bash``
 matcher satisfy the ``Edit|Write|MultiEdit`` invariant without producing a
-duplicate PreToolUse entry. Two rewrites are allowed: ``anchor_hook_commands``
-anchors cwd-relative script paths to ``$CLAUDE_PROJECT_DIR``, and
-``merge_required_dispatcher`` ADDS the tools no dispatcher entry routes yet
-(never narrowing a matcher, never moving or dropping a hook).
+duplicate PreToolUse entry. Three rewrites are allowed: ``anchor_hook_commands``
+anchors cwd-relative script paths to ``$CLAUDE_PROJECT_DIR``,
+``resolve_python_hook_commands`` swaps the bare ``python`` of the playbook's own
+seeded commands for the interpreter resolver, and ``merge_required_dispatcher``
+ADDS the tools no dispatcher entry routes yet (never narrowing a matcher, never
+moving or dropping a hook).
 
 Stdlib-only; pure functions (no filesystem, no mutation of inputs).
 """
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
+
+# Interpreter resolution, shared by EVERY hook command the playbook ships.
+#
+# A bare `python` exits 127 where only `python3` exists (macOS, many Linux), and
+# Claude Code treats every exit code but 0 and 2 as a non-blocking error: the
+# rules just stop running, with nothing on screen. A Python older than 3.11 is as
+# bad, because secrets_scan.py cannot parse its own regexes there and the rule's
+# error handling turns that into "allow".
+#
+# So each command starts with this resolver, INLINE. A file inside the submodule
+# would exit 127 again whenever the submodule is missing, and a missing script
+# must keep failing the way it always did: the interpreter exits 2 on it.
+#
+# It RUNS each candidate, python3 first: a Windows Store `python3` stub is on PATH
+# yet fails when run, so `command -v` proves nothing. The first candidate that
+# reports >= 3.11 wins and is left in $PY; with none, it prints ONE line to
+# stderr and exits 2, which blocks loudly. POSIX sh and shell builtins only, and
+# no single quote anywhere, so a command can nest it in the single-quoted string
+# `sops exec-env` takes.
+HOOK_PYTHON_MISSING = (
+    "ai-playbook hook: Python 3.11+ not found (tried python3, python). "
+    "FIX: install one, put it on PATH, restart Claude Code."
+)
+HOOK_PYTHON_RESOLVER = (
+    'for PY in python3 python; do '
+    '"$PY" -c "import sys; sys.exit(sys.version_info < (3, 11))" >/dev/null 2>&1 && break; PY=; '
+    'done; '
+    '[ -n "$PY" ] || { echo "' + HOOK_PYTHON_MISSING + '" >&2; exit 2; }; '
+)
+
+
+def python_hook_command(target: str) -> str:
+    """Hook command that runs ``target`` on the interpreter the resolver found.
+
+    ``target`` is the quoted script path plus its arguments. ``exec`` hands the
+    process over, so the hook's exit code, stdin and signals are Python's own.
+    """
+    return f'{HOOK_PYTHON_RESOLVER}exec "$PY" {target}'
+
+
+def session_start_command(bank: str) -> str:
+    """The seeded SessionStart recall: a silent no-op unless ``$AIPLAYBOOK_SECRETS_ENV`` is set.
+
+    The resolver runs INSIDE the string ``sops exec-env`` takes, behind the
+    ``2>/dev/null || true`` of the whole command, so an opted-in machine with no
+    Python stays as quiet as one whose Hindsight is down; the hooks that guard
+    the session speak up instead.
+    """
+    inner = python_hook_command(
+        f'"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/inject_context.py" '
+        f'--consumer-root "$CLAUDE_PROJECT_DIR" --bank-id {bank}'
+    )
+    return (
+        '[ -n "$AIPLAYBOOK_SECRETS_ENV" ] && sops exec-env "$AIPLAYBOOK_SECRETS_ENV" '
+        f"'{inner}' 2>/dev/null || true"
+    )
+
 
 # Canonical PreToolUse invariant. Source of truth:
 # templates/new-project/.claude/settings.json.tmpl (which may extend the matcher,
 # e.g. with `|Bash`). The invariant is satisfied as long as the enforce hook's
 # script is wired under PreToolUse by *some* matcher.
 REQUIRED_PRE_TOOL_USE_MATCHER = "Edit|Write|MultiEdit"
-REQUIRED_PRE_TOOL_USE_COMMAND = 'python "$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py"'
+REQUIRED_PRE_TOOL_USE_COMMAND = python_hook_command('"$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py"')
 REQUIRED_PRE_TOOL_USE_TIMEOUT = 10
 REQUIRED_PRE_TOOL_USE_IDENTITY = "openspec-apply-enforce.py"
 
@@ -202,19 +262,22 @@ _MCP_PROBE_ALIASES = ("atlassian", "claude_ai_Atlassian")
 # Claude Code reads a PreToolUse matcher made only of these characters as a list
 # of exact tool names separated by `|` or `,`; anything else is a regex.
 _PLAIN_MATCHER_RE = re.compile(r"[A-Za-z0-9_|, -]+")
-# `<interpreter> <path>/hook_dispatcher.py PreToolUse` and nothing else: no
-# wrapper (`sops exec-env`, `export`, `cd … ||`) that more tools would also run.
-_BARE_DISPATCHER_RE = re.compile(r'\s*\S+\s+\S*hook_dispatcher\.py"?\s+PreToolUse\s*')
 # Anchor to $CLAUDE_PROJECT_DIR (like the openspec-apply-enforce hook) instead of
 # a bare relative path. A relative `.ai-playbook/...` resolves against the hook's
 # cwd — which can be a sibling repo when the session's shell has cd'd away — so a
 # missing-file error (exit 2) blocks EVERY Edit/Write/Bash, leaving no tool able
 # to repair settings.json. The absolute form removes that cwd fragility.
-DISPATCHER_PRE_TOOL_USE_COMMAND = (
-    'python "$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/hook_dispatcher.py" PreToolUse'
+DISPATCHER_PRE_TOOL_USE_COMMAND = python_hook_command(
+    '"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/hook_dispatcher.py" PreToolUse'
 )
 DISPATCHER_PRE_TOOL_USE_TIMEOUT = 10
 DISPATCHER_IDENTITY = "hook_dispatcher.py"
+# The canonical command, or `<interpreter> <path>/hook_dispatcher.py PreToolUse`
+# (the bare form older versions wrote) and nothing else: no wrapper (`sops
+# exec-env`, `export`, `cd … ||`) that more tools would also run.
+_BARE_DISPATCHER_RE = re.compile(
+    r'\s*\S+\s+\S*hook_dispatcher\.py"?\s+PreToolUse\s*|' + re.escape(DISPATCHER_PRE_TOOL_USE_COMMAND)
+)
 
 
 def merge_required_dispatcher(
@@ -360,9 +423,9 @@ def anchor_command(command: str) -> str:
     return _REL_PROJECT_PATH_RE.sub(r'"$CLAUDE_PROJECT_DIR/\1"', out)
 
 
-def anchor_hook_commands(settings: dict[str, Any]) -> dict[str, Any]:
-    """Apply :func:`anchor_command` to every hook command. Returns a new dict;
-    everything else (events, matchers, timeouts, other keys) is kept as-is."""
+def _map_hook_commands(settings: dict[str, Any], rewrite: Callable[[str], str]) -> dict[str, Any]:
+    """Apply ``rewrite`` to every hook command. Returns a new dict; everything
+    else (events, matchers, timeouts, other keys) is kept as-is."""
     hooks = settings.get("hooks")
     if not isinstance(hooks, dict):
         return dict(settings)
@@ -376,7 +439,7 @@ def anchor_hook_commands(settings: dict[str, Any]) -> dict[str, Any]:
             if isinstance(entry, dict) and isinstance(entry.get("hooks"), list):
                 entry = dict(entry)
                 entry["hooks"] = [
-                    {**h, "command": anchor_command(h["command"])}
+                    {**h, "command": rewrite(h["command"])}
                     if isinstance(h, dict) and isinstance(h.get("command"), str) else h
                     for h in entry["hooks"]
                 ]
@@ -385,6 +448,45 @@ def anchor_hook_commands(settings: dict[str, Any]) -> dict[str, Any]:
     out = dict(settings)
     out["hooks"] = new_hooks
     return out
+
+
+def anchor_hook_commands(settings: dict[str, Any]) -> dict[str, Any]:
+    """Apply :func:`anchor_command` to every hook command."""
+    return _map_hook_commands(settings, anchor_command)
+
+
+# The bare-`python` commands earlier versions seeded for the playbook's own
+# scripts: the four plain hooks, and the SessionStart recall. Matched in full and
+# only for playbook-owned paths, so a consumer's own hook, a `python3` or venv
+# interpreter somebody chose, or a wrapper around one of these is never touched.
+_LEGACY_PYTHON_COMMAND_RE = re.compile(
+    r'python (?P<target>"\$CLAUDE_PROJECT_DIR/'
+    r'(?:\.claude/hooks/openspec-apply-enforce|\.ai-playbook/scripts/[\w./-]+)\.py"(?: PreToolUse)?)'
+)
+_LEGACY_SESSION_START_RE = re.compile(
+    r'\[ -n "\$AIPLAYBOOK_SECRETS_ENV" \] && sops exec-env "\$AIPLAYBOOK_SECRETS_ENV" \''
+    r'python "\$CLAUDE_PROJECT_DIR/\.ai-playbook/scripts/inject_context\.py" '
+    r'--consumer-root "\$CLAUDE_PROJECT_DIR" --bank-id (?P<bank>[\w.-]+)'
+    r"' 2>/dev/null \|\| true"
+)
+
+
+def resolve_python_command(command: str) -> str:
+    """Rewrite a legacy bare-``python`` playbook command to resolve its interpreter.
+
+    Anything that is not exactly one of the commands earlier versions seeded is
+    returned unchanged (idempotent: the rewritten form is not matched again).
+    """
+    if m := _LEGACY_PYTHON_COMMAND_RE.fullmatch(command):
+        return python_hook_command(m["target"])
+    if m := _LEGACY_SESSION_START_RE.fullmatch(command):
+        return session_start_command(m["bank"])
+    return command
+
+
+def resolve_python_hook_commands(settings: dict[str, Any]) -> dict[str, Any]:
+    """Apply :func:`resolve_python_command` to every hook command."""
+    return _map_hook_commands(settings, resolve_python_command)
 
 
 def merge_permissions(
@@ -428,6 +530,8 @@ __all__ = [
     "DISPATCHER_PRE_TOOL_USE_COMMAND",
     "DISPATCHER_PRE_TOOL_USE_MATCHER",
     "DISPATCHER_PRE_TOOL_USE_TIMEOUT",
+    "HOOK_PYTHON_MISSING",
+    "HOOK_PYTHON_RESOLVER",
     "REQUIRED_PRE_TOOL_USE_COMMAND",
     "REQUIRED_PRE_TOOL_USE_IDENTITY",
     "REQUIRED_PRE_TOOL_USE_MATCHER",
@@ -440,4 +544,8 @@ __all__ = [
     "merge_permissions",
     "merge_required_dispatcher",
     "merge_required_pretooluse",
+    "python_hook_command",
+    "resolve_python_command",
+    "resolve_python_hook_commands",
+    "session_start_command",
 ]

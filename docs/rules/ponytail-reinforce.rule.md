@@ -35,7 +35,7 @@ each silently no-ops when its own feature is OFF. Registered in the consumer's
     "hooks": [
       {
         "type": "command",
-        "command": "python \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/ponytail-reinforce.rule.py\"",
+        "command": "for PY in python3 python; do \"$PY\" -c \"import sys; sys.exit(sys.version_info < (3, 11))\" >/dev/null 2>&1 && break; PY=; done; [ -n \"$PY\" ] || { echo \"ai-playbook hook: Python 3.11+ not found (tried python3, python). FIX: install one, put it on PATH, restart Claude Code.\" >&2; exit 2; }; exec \"$PY\" \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/ponytail-reinforce.rule.py\"",
         "timeout": 5
       }
     ]
@@ -88,6 +88,14 @@ no output:
   CLI's job at write time).
 - Project root not found → no-op.
 - ``cwd`` inaccessible / permission denied → no-op.
+
+The script never blocks. The command in front of it can: it first resolves a
+Python 3.11+ (``python3``, then ``python``; see
+[claude-settings](claude-settings.rule.md) §Interpreter resolution) and, when
+none works, exits 2 with one line on stderr, which refuses the prompt until
+Python is installed. That is deliberate: the old bare ``python`` exited 127 on a
+machine with only ``python3``, and Claude Code ignores that code, so the hook
+silently never ran.
 
 ## Performance
 

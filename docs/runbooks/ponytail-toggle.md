@@ -149,8 +149,11 @@ The `ponytail-reinforce.rule.py` `UserPromptSubmit` hook ships in the bootstrap
 settings template
 ([templates/new-project/.claude/settings.json.tmpl](../../templates/new-project/.claude/settings.json.tmpl),
 alongside `caveman-reinforce`), so new projects get it from message one. It is
-silent-fail: present always, emits only when `code_style` is ON. If the per-turn
-reminder is not firing, confirm the entry exists:
+silent-fail: present always, emits only when `code_style` is ON. (The command
+resolves a Python 3.11+ first; with none it refuses the prompt with
+`ai-playbook hook: Python 3.11+ not found` rather than doing nothing silently,
+see [claude-settings](../rules/claude-settings.rule.md) §Interpreter resolution.)
+If the per-turn reminder is not firing, confirm the entry exists:
 
 ```bash
 cat C:/Projects/my-project/.claude/settings.json | python -m json.tool \
@@ -164,7 +167,7 @@ the `UserPromptSubmit` array in `.claude/settings.json` — it coexists with
 ```json
 {
   "type": "command",
-  "command": "python \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/ponytail-reinforce.rule.py\"",
+  "command": "for PY in python3 python; do \"$PY\" -c \"import sys; sys.exit(sys.version_info < (3, 11))\" >/dev/null 2>&1 && break; PY=; done; [ -n \"$PY\" ] || { echo \"ai-playbook hook: Python 3.11+ not found (tried python3, python). FIX: install one, put it on PATH, restart Claude Code.\" >&2; exit 2; }; exec \"$PY\" \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/ponytail-reinforce.rule.py\"",
   "timeout": 5
 }
 ```

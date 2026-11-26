@@ -24,6 +24,7 @@ from scripts._renderers._settings_merge import (
     merge_permissions,
     merge_required_dispatcher,
     merge_required_pretooluse,
+    resolve_python_hook_commands,
 )
 
 _HOOK_KEYS = ("event", "matcher", "command", "timeout")
@@ -105,6 +106,9 @@ def render(
     # Self-heal consumers wired before the anchored template (bare relative paths
     # break every hook once the session's cwd leaves the project root).
     merged = anchor_hook_commands(merged)
+    # ... and before the interpreter resolver: a bare `python` exits 127 where only
+    # `python3` exists, and a Python older than 3.11 fails open in the rules.
+    merged = resolve_python_hook_commands(merged)
 
     # No semantic change ⇒ preserve the consumer's exact bytes (formatting,
     # key order, comments). Only a real merge re-serialises. This keeps a

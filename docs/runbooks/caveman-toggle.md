@@ -250,8 +250,11 @@ grep -A 1000 "BEGIN auto-managed: caveman" C:/Projects/my-project/AGENTS.md \
 ### Verify hook routing
 
 The `UserPromptSubmit` hook is wired in the consumer's
-`.claude/settings.json`. If the per-turn reminder is not firing,
-confirm the entry exists:
+`.claude/settings.json`. Its command resolves a Python 3.11+ first; with none
+it refuses the prompt with `ai-playbook hook: Python 3.11+ not found` rather
+than doing nothing silently (see
+[claude-settings](../rules/claude-settings.rule.md) §Interpreter resolution).
+If the per-turn reminder is not firing, confirm the entry exists:
 
 ```bash
 cat C:/Projects/my-project/.claude/settings.json | python -m json.tool \

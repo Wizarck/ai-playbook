@@ -1,12 +1,12 @@
 {
-  "_comment": "Project-level Claude Code settings. SessionStart hook auto-recalls Hindsight context per .ai-playbook/specs/memory-hierarchy.md §4. PreToolUse hook enforces apply-skill orchestration per .ai-playbook/specs/apply-skill-enforcement.md. The dispatcher matcher includes Bash (v0.20.0+) for heuristic detection of terminal-side writes to declared write_paths (set AIPLAYBOOK_BASH_INSPECTION=0 to disable that branch only), KillShell|TaskStop|BashOutputKill (v0.19.26+) so the confirm-before-termination rule can veto stopping a running task without explicit user confirmation, and the Atlassian MCP create/edit/transition/addComment Jira tools for jira-ticket-standard and jira-closure-evidence. Keep in sync with scripts/_renderers/_settings_merge.py DISPATCHER_PRE_TOOL_USE_MATCHER (test-pinned).",
+  "_comment": "Project-level Claude Code settings. SessionStart hook auto-recalls Hindsight context per .ai-playbook/specs/memory-hierarchy.md §4. PreToolUse hook enforces apply-skill orchestration per .ai-playbook/specs/apply-skill-enforcement.md. The dispatcher matcher includes Bash (v0.20.0+) for heuristic detection of terminal-side writes to declared write_paths (set AIPLAYBOOK_BASH_INSPECTION=0 to disable that branch only), KillShell|TaskStop|BashOutputKill (v0.19.26+) so the confirm-before-termination rule can veto stopping a running task without explicit user confirmation, and the Atlassian MCP create/edit/transition/addComment Jira tools for jira-ticket-standard and jira-closure-evidence. Keep in sync with scripts/_renderers/_settings_merge.py DISPATCHER_PRE_TOOL_USE_MATCHER (test-pinned). Every command resolves its own interpreter first (python3, then python; the first that runs and reports 3.11+) and, when none does, prints one line to stderr and exits 2 so the hook blocks loudly instead of silently doing nothing; the resolver is HOOK_PYTHON_RESOLVER in the same file (test-pinned), inline because a file in the submodule would not exist when the submodule is missing. The SessionStart hook stays a silent no-op unless AIPLAYBOOK_SECRETS_ENV is set.",
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$AIPLAYBOOK_SECRETS_ENV\" ] && sops exec-env \"$AIPLAYBOOK_SECRETS_ENV\" 'python \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/inject_context.py\" --consumer-root \"$CLAUDE_PROJECT_DIR\" --bank-id {{PROJECT_BANK}}' 2>/dev/null || true",
+            "command": "[ -n \"$AIPLAYBOOK_SECRETS_ENV\" ] && sops exec-env \"$AIPLAYBOOK_SECRETS_ENV\" 'for PY in python3 python; do \"$PY\" -c \"import sys; sys.exit(sys.version_info < (3, 11))\" >/dev/null 2>&1 && break; PY=; done; [ -n \"$PY\" ] || { echo \"ai-playbook hook: Python 3.11+ not found (tried python3, python). FIX: install one, put it on PATH, restart Claude Code.\" >&2; exit 2; }; exec \"$PY\" \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/inject_context.py\" --consumer-root \"$CLAUDE_PROJECT_DIR\" --bank-id {{PROJECT_BANK}}' 2>/dev/null || true",
             "timeout": 60
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py\"",
+            "command": "for PY in python3 python; do \"$PY\" -c \"import sys; sys.exit(sys.version_info < (3, 11))\" >/dev/null 2>&1 && break; PY=; done; [ -n \"$PY\" ] || { echo \"ai-playbook hook: Python 3.11+ not found (tried python3, python). FIX: install one, put it on PATH, restart Claude Code.\" >&2; exit 2; }; exec \"$PY\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/openspec-apply-enforce.py\"",
             "timeout": 10
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/hook_dispatcher.py\" PreToolUse",
+            "command": "for PY in python3 python; do \"$PY\" -c \"import sys; sys.exit(sys.version_info < (3, 11))\" >/dev/null 2>&1 && break; PY=; done; [ -n \"$PY\" ] || { echo \"ai-playbook hook: Python 3.11+ not found (tried python3, python). FIX: install one, put it on PATH, restart Claude Code.\" >&2; exit 2; }; exec \"$PY\" \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/hook_dispatcher.py\" PreToolUse",
             "timeout": 10
           }
         ]
@@ -39,12 +39,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py\"",
+            "command": "for PY in python3 python; do \"$PY\" -c \"import sys; sys.exit(sys.version_info < (3, 11))\" >/dev/null 2>&1 && break; PY=; done; [ -n \"$PY\" ] || { echo \"ai-playbook hook: Python 3.11+ not found (tried python3, python). FIX: install one, put it on PATH, restart Claude Code.\" >&2; exit 2; }; exec \"$PY\" \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/caveman-reinforce.rule.py\"",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/ponytail-reinforce.rule.py\"",
+            "command": "for PY in python3 python; do \"$PY\" -c \"import sys; sys.exit(sys.version_info < (3, 11))\" >/dev/null 2>&1 && break; PY=; done; [ -n \"$PY\" ] || { echo \"ai-playbook hook: Python 3.11+ not found (tried python3, python). FIX: install one, put it on PATH, restart Claude Code.\" >&2; exit 2; }; exec \"$PY\" \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/rules/ponytail-reinforce.rule.py\"",
             "timeout": 5
           }
         ]

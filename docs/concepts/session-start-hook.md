@@ -27,7 +27,7 @@ Add to the consumer's `.claude/settings.json` (project-level) OR the dev's `~/.c
         "hooks": [
           {
             "type": "command",
-            "command": "sops exec-env \"$CLAUDE_PROJECT_DIR/secrets/secrets.env\" 'python \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/inject_context.py\" --consumer-root \"$CLAUDE_PROJECT_DIR\" --bank-id <project-bank>' 2>/dev/null || true",
+            "command": "sops exec-env \"$CLAUDE_PROJECT_DIR/secrets/secrets.env\" 'for PY in python3 python; do \"$PY\" -c \"import sys; sys.exit(sys.version_info < (3, 11))\" >/dev/null 2>&1 && break; PY=; done; [ -n \"$PY\" ] || { echo \"ai-playbook hook: Python 3.11+ not found (tried python3, python). FIX: install one, put it on PATH, restart Claude Code.\" >&2; exit 2; }; exec \"$PY\" \"$CLAUDE_PROJECT_DIR/.ai-playbook/scripts/inject_context.py\" --consumer-root \"$CLAUDE_PROJECT_DIR\" --bank-id <project-bank>' 2>/dev/null || true",
             "timeout": 60
           }
         ]
@@ -43,7 +43,8 @@ Notes:
 - `2>/dev/null || true` suppresses stderr from the hook so a one-off Hindsight outage doesn't visually block session start. `inject_context.py` writes a `DEGRADED_CONTEXT` banner to `.claude/injected-context.md` instead.
 - Pass the command to `sops exec-env` as ONE quoted string. sops 3.10 rejects `exec-env FILE -- cmd args` with `missing file to decrypt`, and `2>/dev/null || true` hides it: the hook looks installed but never runs.
 - Anchor every script path with `$CLAUDE_PROJECT_DIR`. A bare relative path resolves against the shell's cwd (the Bash tool's `cd` persists), and a missing script makes `python` exit 2, which blocks the prompt (or every tool call, in `PreToolUse`).
-- The seeded template (`templates/new-project/.claude/settings.json.tmpl`) reads the secrets path from `$AIPLAYBOOK_SECRETS_ENV`; unset, the hook is a no-op. Hard-code the path in your own `.claude/settings.json` if you prefer.
+- The command inside the single quotes starts with the interpreter resolver (`HOOK_PYTHON_RESOLVER` in `scripts/_renderers/_settings_merge.py`, copied verbatim into the template): it runs `python3`, then `python`, takes the first that reports 3.11+, and `exec`s the script on it. A bare `python` exits 127 where only `python3` exists (macOS, many Linux), and Claude Code ignores every exit code but 0 and 2, so the recall would silently never run. Here the resolver is quiet when nothing works, as everything else in this command is: its message goes to the `2>/dev/null` and its exit 2 to the `|| true`. The hooks that guard the session (`PreToolUse`, `UserPromptSubmit`) carry the same resolver and are loud; see [claude-settings](../rules/claude-settings.rule.md) §Interpreter resolution. The resolver has no single quote, so it nests in the string `sops exec-env` takes.
+- The seeded template (`templates/new-project/.claude/settings.json.tmpl`) reads the secrets path from `$AIPLAYBOOK_SECRETS_ENV`; unset, the hook is a silent no-op: the `[ -n "$AIPLAYBOOK_SECRETS_ENV" ] &&` guard comes first, so neither sops nor the resolver runs. Hard-code the path in your own `.claude/settings.json` if you prefer.
 - `timeout: 60` covers cold recall (~30 s on the production deployment) plus sanitisation overhead. The script's internal `DEFAULT_TIMEOUT_SECS` is 45 s; the hook envelope adds 15 s buffer.
 - The output file (`.claude/injected-context.md`) is read by Claude Code's own bootstrap and surfaced alongside the project's `AGENTS.md`.
 - Replace `<project-bank>` with the project's bank id from [`../docs/concepts/memory-hierarchy.md`](memory-hierarchy.md) §2 (e.g. `project-c`, `project-d`, `project-b`).

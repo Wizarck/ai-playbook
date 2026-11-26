@@ -62,6 +62,31 @@ safe to run repeatedly. New **opt-in** features in the tag (e.g. `graphify`)
 are materialised but stay off until you enable them; default-on features
 (caveman, ponytail) are reconciled automatically.
 
+> **Machine with only `python3` (macOS, many Linux)?** Type `python3` wherever
+> this runbook says `python`.
+
+### Hook interpreter
+
+The reconcile also rewrites the hook commands the playbook seeded into
+`.claude/settings.json`: they now resolve their own Python 3.11+ (`python3`,
+then `python`) instead of running a bare `python`. Where only `python3` exists
+a bare `python` exits 127, which Claude Code ignores, so those hooks silently
+never ran. With no usable Python the hooks now refuse the prompt or tool call
+with one line (`ai-playbook hook: Python 3.11+ not found …`) until you install
+one; see [claude-settings](../rules/claude-settings.rule.md) §Interpreter
+resolution. Expect one reformatted `.claude/settings.json` in the diff. Hooks
+you wrote, wrapped or pointed at another interpreter are not touched.
+
+The reconcile renders `.claude/settings.json` only when your bundle has a
+`settings` key (bootstrap's defaults do; a `migrate_to_bundle` bundle does
+not). If the file is unchanged and the rule still reports a bare `python`, apply
+the rule directly; it reads and writes only the settings files:
+
+```
+python3 .ai-playbook/scripts/rules/claude-settings.rule.py validate   # exit 1 names each bare-python command
+python3 .ai-playbook/scripts/rules/claude-settings.rule.py apply      # rewrites them; re-run validate: exit 0
+```
+
 ## 3. Verify health (and self-heal deps)
 
 ```
@@ -125,6 +150,13 @@ render once to materialise the local configs.
 
 ## Troubleshooting
 
+- **A prompt or tool call is refused with `ai-playbook hook: Python 3.11+ not
+  found (tried python3, python)`** — the hooks found no Python 3.11+ on the
+  `PATH` Claude Code was started with. Install one (`brew install python@3.12`,
+  `uv python install 3.12`, `pyenv`, python.org), make sure `python3 --version`
+  or `python --version` prints 3.11 or newer in the shell that launches Claude
+  Code, and restart Claude Code. A `python3` that is older, or a Windows Store
+  stub, is skipped on purpose: the hooks fall through to `python`.
 - **`doctor` fails on jsonschema/pyyaml** — run step 3 with `--install-deps`, or
   create a venv that has `pip` (`python -m venv .venv`) first.
 - **MCP servers missing after a fresh clone** — `.mcp.json` is gitignored now;
