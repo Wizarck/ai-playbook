@@ -2,6 +2,37 @@
 
 All notable changes to `ai-playbook` are documented here. Semver.
 
+## [0.25.1] — 2026-12-06 — the termination gate stops blocking text that only names a kill verb
+
+### Fixed
+- **`confirm-before-termination` blocked commands that end nothing.** It searched the whole command string, so a
+  verb that was only data blocked: `ssh root@host 'journalctl -k | grep oom-kill:'` (`\bkill\b` matched inside
+  `oom-kill`), and commit messages, PR bodies and runbook heredocs naming `kubectl delete` or `docker stop`. A bare
+  verb (`kill`, `killall`, `pkill`, `taskkill`, `scancel`) now matches only as a word of its own, and a match is
+  ignored when it lies only in data the line never runs: a `git commit|tag -m` message, a `gh pr|issue
+  create|edit|comment` title or body, a grep/rg/ag/ack/`git grep`/`git log --grep`/`journalctl --grep` pattern, or a
+  heredoc read by `cat`, `tee`, `git commit -F -` or `gh … --body-file -`, and only when every command in the line
+  never executes its input. Whatever the small stdlib parser cannot prove still blocks: `$(...)`, backticks,
+  variables, `eval`, unbalanced quotes, env prefixes, any pipe or heredoc into `sh`, `bash`, `ssh`, `xargs`,
+  `python`, `kubectl exec` or `docker exec`.
+- **An inline override with a quoted reason was refused.** `…_OVERRIDE="user said yes" docker stop x` blocked: the
+  reason could not hold spaces even inside quotes. Single- and double-quoted reasons count; a blank one still
+  authorises nothing.
+- **Agents could not clean up their own throwaway containers.** A container started with
+  `--label aiplaybook.ephemeral=true` can be stopped or removed (`docker [container] stop|kill|rm <name>`) without
+  asking once the hook has verified the label with `docker inspect` (3 s timeout). An error, a timeout, an unknown
+  target, a missing label or a non-literal target blocks. Docker cannot add a label after creation, so the label
+  proves the container was started as throwaway. The binding clause gains this one exception: resources the agent
+  created for its own task and marked ephemeral at creation.
+- **`docker container stop|kill|rm` and a docker verb behind global flags (`docker --context prod stop web`) were
+  not gated at all.** Both are matched now.
+
+### Upgrading
+Bump the pin to `v0.25.1` per `upgrade-playbook-pin.md`; nothing else to configure. Start every throwaway container
+with `--label aiplaybook.ephemeral=true`. Expect new blocks on the two newly gated docker forms. Prose naming a verb
+inside `git commit -m "$(cat <<'EOF' … EOF)"` still blocks: write it with `git commit -F - <<'EOF'` (for a PR body,
+`gh pr create --body-file - <<'EOF'`).
+
 ## [0.25.0] — 2026-11-09 — no project names in the playbook; SessionStart reads secrets from $AIPLAYBOOK_SECRETS_ENV
 
 ### Fixed
