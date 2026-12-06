@@ -8,7 +8,7 @@ status: enforced
 applies_to: all
 break_glass:
   env: AIPLAYBOOK_CONFIRM_BEFORE_TERMINATION_OVERRIDE
-last_validated: "2026-06-21"
+last_validated: "2026-12-06"
 ---
 
 # confirm-before-termination
@@ -25,11 +25,12 @@ the user did not explicitly ask for, including:
 
 - Stopping / killing / cancelling a running background task or shell — `TaskStop`,
   `KillShell`, `BashOutputKill`, Ctrl-C.
-- Bash process/job control — `kill`, `pkill`, `killall`, `taskkill`,
+- Bash process/job control — `kill`, `pkill`, `killall`, `taskkill`, `scancel`
+  (each only as a word of its own, see [Text is not a termination](#text-is-not-a-termination)),
   `Stop-Process`, `docker stop|kill|rm`, `docker compose`/`docker-compose`
   `down|stop|kill|rm` (either spelling, verb reachable behind global flags),
-  `kubectl delete`, `systemctl stop`,
-  `pm2 stop|delete`, `scancel`.
+  `kubectl delete`, `systemctl stop`, `service <name> stop`,
+  `supervisorctl stop`, `pm2 stop|kill|delete`.
 - Destroying live output / state — `rm -rf`, overwriting a file the agent did
   not create, `git push --force`, `git reset --hard`, `DROP`/`TRUNCATE`, sending
   an external message.
@@ -60,6 +61,44 @@ tree — enforcement is at tool-call time):
 python .ai-playbook/scripts/rules/confirm-before-termination.rule.py validate
 ```
 
+## Text is not a termination
+
+The hook reads the command text, so it used to block commands that only
+*mention* a verb. Two refinements, both fail-closed:
+
+1. **A verb is a word of its own.** `kill`, `killall`, `pkill`, `taskkill` and
+   `scancel` glued to a word character or a `-` are part of another word:
+   `oom-kill`, `kill-switch`, `--kill-after` and `skill` pass. `kill 123`,
+   `sudo kill 1`, `/bin/kill 1`, `xargs kill`, `$(kill 1)`, `os.kill(1, 9)`
+   and a trailing `kill;` still block.
+2. **Data the line never executes.** A match is ignored when it lies entirely
+   inside:
+   - the message of `git commit -m/--message` or `git tag -m/--message`;
+   - the `--title/-t` or `--body/-b` of `gh pr|issue create|edit|comment`;
+   - the pattern of `grep`, `egrep`, `fgrep`, `rg`, `ag`, `ack`, `git grep`,
+     `git log --grep` or `journalctl -g/--grep`;
+   - a heredoc body read by `cat`, `tee`, `git commit -F -` or
+     `gh … --body-file -` (with a quoted delimiter, `<<'EOF'`, or a body free
+     of `$`, backticks and backslashes),
+
+   and only when **every** command in the line is one that never executes its
+   arguments or its input: the commands above, `git add|diff|fetch|push|show|status`,
+   `gh pr|issue view|list|status|checks|diff`, `docker logs|ps`,
+   `kubectl logs|get|describe`, `cat`, `tee`, `head`, `tail`, `wc`, `uniq`,
+   `cut`, `tr`, `ls`, `pwd`, `cd`, `echo`, `true`, `mkdir`, `ps`, `dmesg`.
+
+Anything the parser cannot prove still blocks: unbalanced quotes, `$(...)`,
+backticks, `$VAR` and `${…}`, `eval`, subshells and `{ …; }` groups, an env
+prefix (`GIT_PAGER=sh git log …`), options that run a program
+(`rg --pre`, `git grep -O`, `git -c …`), and any command off the list — so a
+pipe, heredoc or script into `sh`, `bash`, `ssh`, `xargs`, `python`,
+`kubectl exec` or `docker exec` blocks exactly as before.
+
+For prose that names a verb, write a commit message with `git commit -F - <<'EOF'`
+and a PR body with `gh pr create --body-file - <<'EOF'`. The common
+`git commit -m "$(cat <<'EOF' … EOF)"` form still blocks when the message
+names a verb: a match inside `$(...)` is never treated as data.
+
 ## Examples
 
 **Preferred**:
@@ -83,7 +122,10 @@ channel that matches the tool being gated:
 
 - **Bash kill/stop commands**: put the assignment **inline in the gated command
   itself** — `AIPLAYBOOK_CONFIRM_BEFORE_TERMINATION_OVERRIDE=<short-reason>
-  kill <pid>`. An `export` in a prior or same call CANNOT work: the hook
+  kill <pid>`. Quote a reason that has spaces, with single or double quotes:
+  `AIPLAYBOOK_CONFIRM_BEFORE_TERMINATION_OVERRIDE="user said yes" docker stop x`.
+  A blank or whitespace-only reason authorises nothing. An `export` in a prior
+  or same call CANNOT work: the hook
   evaluates before the shell runs, so the variable never reaches its
   environment. Measured 2026-08-17 — an agent holding the user's explicit yes
   was blocked twice by its own gate before this channel existed (the
