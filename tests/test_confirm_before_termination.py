@@ -6,6 +6,8 @@ exercises the PreToolUse veto + the break-glass override.
 from __future__ import annotations
 
 import importlib.util
+import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -32,6 +34,15 @@ def _no_override(monkeypatch):
     monkeypatch.delenv(rule.OVERRIDE_ENV, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _no_docker(monkeypatch):
+    """No test reaches a real daemon: unless a test says otherwise, docker is absent."""
+    def missing(argv, **kwargs):
+        raise FileNotFoundError(argv[0])
+
+    monkeypatch.setattr(rule.subprocess, "run", missing)
+
+
 # --- blocks -----------------------------------------------------------------
 
 @pytest.mark.parametrize("cmd", [
@@ -48,6 +59,11 @@ def _no_override(monkeypatch):
     "kubectl delete -f manifest.yaml",
     "systemctl stop nginx",
     "pm2 delete all",
+    # The `container` spelling and a verb behind global flags were never matched.
+    "docker container stop web",
+    "docker container rm -f web",
+    "docker --context prod stop web",
+    "docker -H tcp://10.0.0.5:2376 rm -f web",
 ])
 def test_blocks_bash_termination_verbs(cmd: str) -> None:
     v = rule.pretooluse({"tool_name": "Bash", "tool_input": {"command": cmd}})
@@ -379,6 +395,110 @@ def test_a_blank_inline_override_authorises_nothing(cmd: str) -> None:
 def test_the_refusal_shows_the_quoted_override() -> None:
     v = rule.pretooluse({"tool_name": "Bash", "tool_input": {"command": "kill 1"}})
     assert f'{rule.OVERRIDE_ENV}="' in v.message
+
+
+# --- throwaway containers the agent labelled at creation --------------------
+#
+# Observed: agents could not clean up the containers they had started for their
+# own task (`docker run --rm -d --name sghf-pg ... postgres:18-alpine`), so they
+# ran on for hours until the user came back to approve `docker stop sghf-pg`.
+
+EPHEMERAL = {rule.EPHEMERAL_LABEL: "true", "maintainer": "x"}
+
+
+def _docker(monkeypatch, containers: dict, *, returncode: int = 0, error: Exception | None = None) -> list:
+    """Stand in for `docker inspect --format '{{json .Config.Labels}}' <targets>`:
+    one JSON line per known target; an unknown target fails the call, as it does."""
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if error is not None:
+            raise error
+        targets = argv[argv.index("--format") + 2:]
+        out = "".join(json.dumps(containers[t]) + "\n" for t in targets if t in containers)
+        rc = returncode if all(t in containers for t in targets) else 1
+        return subprocess.CompletedProcess(argv, rc, stdout=out, stderr="")
+
+    monkeypatch.setattr(rule.subprocess, "run", run)
+    return calls
+
+
+def test_labelled_throwaway_containers_can_be_stopped(monkeypatch) -> None:
+    calls = _docker(monkeypatch, {"labeled1": EPHEMERAL, "labeled2": EPHEMERAL})
+    assert not _blocked("docker stop labeled1 labeled2")
+    [(argv, kwargs)] = calls
+    assert argv[:4] == ["docker", "inspect", "--type", "container"]
+    assert argv[-2:] == ["labeled1", "labeled2"]
+    assert 0 < kwargs["timeout"] <= 5
+
+
+@pytest.mark.parametrize("cmd", [
+    "docker container stop sghf-pg",
+    "docker rm -f sghf-pg",
+    "docker container rm -fv sghf-pg",
+    "docker kill sghf-pg",
+    "docker stop -t 2 sghf-pg >/dev/null 2>&1 || true",
+    "docker stop sghf-pg && docker rm sghf-pg",
+])
+def test_the_cleanup_forms_of_a_labelled_container_pass(monkeypatch, cmd: str) -> None:
+    _docker(monkeypatch, {"sghf-pg": EPHEMERAL})
+    assert not _blocked(cmd), f"unexpected block on: {cmd!r}"
+
+
+@pytest.mark.parametrize("containers", [
+    {"unlabeled": {"maintainer": "x"}},
+    {"unlabeled": {rule.EPHEMERAL_LABEL: "false"}},
+    {"unlabeled": None},  # a container with no labels at all
+    {},  # no such container
+])
+def test_a_container_without_the_label_still_blocks(monkeypatch, containers: dict) -> None:
+    _docker(monkeypatch, containers)
+    assert _blocked("docker stop unlabeled")
+
+
+def test_one_unlabelled_target_blocks_the_whole_command(monkeypatch) -> None:
+    _docker(monkeypatch, {"labeled1": EPHEMERAL, "unlabeled": {}})
+    assert _blocked("docker stop labeled1 unlabeled")
+
+
+@pytest.mark.parametrize("error", [
+    subprocess.TimeoutExpired(cmd="docker", timeout=3),
+    FileNotFoundError("docker"),
+    PermissionError("docker.sock"),
+])
+def test_an_inspect_that_errors_or_times_out_blocks(monkeypatch, error: Exception) -> None:
+    _docker(monkeypatch, {"x": EPHEMERAL}, error=error)
+    assert _blocked("docker stop x")
+
+
+def test_an_inspect_that_exits_non_zero_blocks(monkeypatch) -> None:
+    _docker(monkeypatch, {"x": EPHEMERAL}, returncode=1)
+    assert _blocked("docker stop x")
+
+
+@pytest.mark.parametrize("cmd", [
+    "docker stop $(docker ps -q)",
+    'docker stop "$NAME"',
+    "docker stop labeled1 && kill 1",
+    "DOCKER_HOST=ssh://prod docker stop labeled1",  # could reach another daemon than the one inspected
+    "docker --context prod stop labeled1",
+    "docker rename prod-db labeled1; docker stop labeled1",
+    "docker run -d --name labeled1 alpine && docker stop labeled1",
+    "ssh h docker stop labeled1",
+    "sh -c 'docker stop labeled1'",
+    "docker stop labeled*",
+])
+def test_a_container_stop_that_is_not_plain_blocks_without_asking_docker(monkeypatch, cmd: str) -> None:
+    calls = _docker(monkeypatch, {"labeled1": EPHEMERAL})
+    assert _blocked(cmd), f"expected block on: {cmd!r}"
+    assert calls == [], "docker inspect ran for a command it cannot vouch for"
+
+
+def test_the_refusal_names_the_ephemeral_label() -> None:
+    v = rule.pretooluse({"tool_name": "Bash", "tool_input": {"command": "docker stop x"}})
+    assert v.blocked
+    assert f"--label {rule.EPHEMERAL_LABEL}=true" in v.message
 
 
 # --- CLI validate is a no-op ------------------------------------------------

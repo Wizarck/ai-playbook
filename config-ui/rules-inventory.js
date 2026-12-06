@@ -3,7 +3,7 @@
    UI can read this inventory under file:// where fetch() is blocked. */
 window.RULES_INVENTORY = {
   "schema": "rules-inventory/v1",
-  "generated_at": "2026-09-20T08:27:19.875824+00:00",
+  "generated_at": "2026-12-06T00:18:29.579831+00:00",
   "rules": [
     {
       "slug": "absence-is-not-evidence",
@@ -334,7 +334,7 @@ window.RULES_INVENTORY = {
       ],
       "break_glass_env": "AIPLAYBOOK_CONFIRM_BEFORE_TERMINATION_OVERRIDE",
       "triggers": [],
-      "description": "Agent MUST get explicit user confirmation before stopping, killing, cancelling or discarding any running process, background task, job or long-running run, and before any irreversible/blast-radius action not explicitly requested; a request to check or investigate is NEVER authority to terminate.",
+      "description": "Agent MUST get explicit user confirmation before stopping, killing, cancelling or discarding any running process, background task, job or long-running run, and before any irreversible/blast-radius action not explicitly requested; a request to check or investigate is NEVER authority to terminate. The only exception is a resource the agent created for its own task and marked ephemeral at creation.",
       "doc_path": "docs/rules/confirm-before-termination.rule.md"
     },
     {

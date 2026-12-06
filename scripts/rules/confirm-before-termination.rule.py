@@ -11,8 +11,10 @@ does not skip one.
 A kill verb that is only TEXT does not block: a bare verb glued to another word
 (``oom-kill``) is not a verb, and a match lying only in a commit message, a PR
 body, a search pattern or a heredoc written by cat/tee -- in a line whose every
-command never executes its input -- is data, not a termination. Whatever the
-small parser below cannot prove still blocks.
+command never executes its input -- is data, not a termination. Nor is
+``docker [container] stop|kill|rm`` of containers the agent labelled
+``aiplaybook.ephemeral=true`` when it created them, which ``docker inspect``
+confirms at hook time. Whatever this module cannot prove still blocks.
 
 CLI:
     python scripts/rules/confirm-before-termination.rule.py validate
@@ -24,10 +26,13 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
+import subprocess
 
 OVERRIDE_ENV = "AIPLAYBOOK_CONFIRM_BEFORE_TERMINATION_OVERRIDE"
+EPHEMERAL_LABEL = "aiplaybook.ephemeral"
 
 # THE REMEDY MUST BE PERFORMABLE FROM THE GATED TOOL. Measured 2026-08-17: an
 # agent with the user's explicit yes wrote `export OVERRIDE=...; Stop-Process`
@@ -66,7 +71,10 @@ _BARE_VERBS = r"(?<![\w-])(?:kill|killall|pkill|taskkill|scancel)(?![\w-])"
 _KILL_PATTERNS = [
     _BARE_VERBS,
     r"\bStop-Process\b",
-    r"\bdocker\s+(stop|kill|rm)\b",
+    # `docker container stop|kill|rm` and a verb behind global flags
+    # (`docker --context prod stop web`) were never matched. A flag's value may
+    # not start with '-', which keeps the flag group free of runaway backtracking.
+    r"\bdocker\s+(?:-{1,2}[\w-]+(?:[=\s]+[^\s-]\S*)?\s+)*(?:container\s+)?(stop|kill|rm)\b",
     # Compose: both spellings, and the verb may sit behind global flags
     # (`-p proj`, `-f a.yml`). v2 is `docker compose` (space) — the hyphenated
     # v1 pattern never matched it, so `docker compose down -v`, which destroys
@@ -405,10 +413,84 @@ def _inert_spans(c: _Cmd) -> list[tuple[int, int]]:
     return spans
 
 
-def _data_spans(cmd: str) -> list[tuple[int, int]] | None:
-    """Spans of `cmd` that are only data, or None when the line cannot be proven."""
+# --- Throwaway containers ------------------------------------------------------
+#
+# Agents could not clean up containers they had started for their own task
+# (`docker run --rm -d --name sghf-pg ... postgres:18-alpine`): `docker stop
+# sghf-pg` was refused, and the containers ran on for hours until the user
+# came back. The convention: an agent labels a throwaway container AT CREATION,
+# `--label aiplaybook.ephemeral=true`. Docker cannot add a label to an existing
+# container, so the label proves the container was made throwaway; the hook
+# checks it with `docker inspect` when the stop is issued. Anything else blocks:
+# an error, a timeout, an unknown target, a missing label, a target that is not
+# a literal name, and an env prefix, global flag or other docker command in the
+# line that could point docker at another daemon or rename a container.
+
+_INSPECT_TIMEOUT_S = 3
+_CONTAINER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+# verb -> (short options taking a value, long options taking a value, allowed options)
+_DOCKER_KILL = {
+    "stop": ("st", ("--signal", "--time", "--timeout"), {"-s", "-t", "--signal", "--time", "--timeout"}),
+    "kill": ("s", ("--signal",), {"-s", "--signal"}),
+    "rm": ("", (), {"-f", "-v", "--force", "--volumes"}),
+}
+
+
+def _docker_kill(c: _Cmd) -> tuple[tuple[int, int], list[str]] | None:
+    """(span of `docker [container] <verb>`, targets) for a plain `docker
+    [container] stop|kill|rm`; None for any other command. Raises _Ambiguous
+    for such a command that it cannot vouch for."""
+    w = c.words
+    if not w or w[0].value != "docker" or not w[0].plain:
+        return None
+    i = 2 if len(w) > 2 and w[1].value == "container" else 1
+    if i >= len(w) or w[i].value not in _DOCKER_KILL:
+        return None  # includes `docker --context prod stop`: a global flag is not modelled
+    short, long, allowed = _DOCKER_KILL[w[i].value]
+    targets = []
+    for opt, _, word in _walk(w[i + 1:], short, long):
+        if opt is None:
+            if not _CONTAINER.fullmatch(word.value):
+                raise _Ambiguous
+            targets.append(word.value)
+        elif opt not in allowed:
+            raise _Ambiguous
+    if not targets or c.heredocs:
+        raise _Ambiguous
+    return (w[0].start, w[i].end), targets
+
+
+def _all_ephemeral(targets: list[str]) -> bool:
+    """True only when docker confirms that every target carries the label."""
     try:
-        return [span for c in _parse(cmd) for span in _inert_spans(c)]
+        proc = subprocess.run(
+            ["docker", "inspect", "--type", "container", "--format", "{{json .Config.Labels}}", *targets],
+            capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+            timeout=_INSPECT_TIMEOUT_S, check=False,
+        )
+        labels = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return (
+        proc.returncode == 0
+        and len(labels) == len(targets)
+        and all(isinstance(lb, dict) and lb.get(EPHEMERAL_LABEL) == "true" for lb in labels)
+    )
+
+
+def _analyse(cmd: str):
+    """(data spans, docker verb spans, docker targets) of a line, or None when
+    any part of it cannot be proven."""
+    try:
+        data, verbs, targets = [], [], []
+        for c in _parse(cmd):
+            dk = _docker_kill(c)
+            if dk is None:
+                data += _inert_spans(c)
+            else:
+                verbs.append(dk[0])
+                targets += dk[1]
+        return data, verbs, targets
     except Exception:  # noqa: BLE001 -- _Ambiguous, or a bug here: either way it must not allow
         return None
 
@@ -417,10 +499,15 @@ def _inside(span: tuple[int, int], regions: list[tuple[int, int]]) -> bool:
     return any(s <= span[0] and span[1] <= e for s, e in regions)
 
 
-def _only_data(cmd: str, spans: list[tuple[int, int]]) -> bool:
-    """True when every kill match lies in a region the line never executes."""
-    data = _data_spans(cmd)
-    return data is not None and all(_inside(s, data) for s in spans)
+def _may_pass(cmd: str, spans: list[tuple[int, int]]) -> bool:
+    """True when every kill match is data the line never runs, or the verb of a
+    `docker stop|kill|rm` whose targets docker confirms are all throwaway."""
+    analysis = _analyse(cmd)
+    if analysis is None:
+        return False
+    data, verbs, targets = analysis
+    rest = [s for s in spans if not _inside(s, data)]
+    return not rest or (all(_inside(s, verbs) for s in rest) and bool(targets) and _all_ephemeral(targets))
 
 
 def _override_active() -> bool:
@@ -509,7 +596,7 @@ def pretooluse(event: dict):
     if name == "Bash":
         cmd = bash_command(event)
         spans = _kill_spans(cmd) if cmd else []
-        if spans and not (_override_active() or _inline_override(cmd) or _only_data(cmd, spans)):
+        if spans and not (_override_active() or _inline_override(cmd) or _may_pass(cmd, spans)):
             return block(
                 "Refusing a process/job-termination command without explicit user "
                 f"confirmation: {cmd!r}. Ask the user first; only after a yes, "
@@ -518,7 +605,9 @@ def pretooluse(event: dict):
                 "prior or same call cannot work -- this hook runs before the "
                 "shell does. A verb that is only text passes when the line carries it "
                 "literally (a quoted commit -m / gh --body, a grep pattern, a heredoc "
-                "into cat, tee or `git commit -F -`), never through $(...)."
+                "into cat, tee or `git commit -F -`), never through $(...). Start a "
+                f"throwaway container of your own with `--label {EPHEMERAL_LABEL}=true`: "
+                "`docker stop|kill|rm <name>` of it then passes without asking."
             )
 
     return allow()
