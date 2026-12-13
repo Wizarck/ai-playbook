@@ -1,0 +1,25 @@
+# External dependencies
+
+Everything outside this repository that the method uses, borrows ideas from, or relies on for evidence. One row per item. The procedure [procedures/update-check.md](procedures/update-check.md) says how to check them. This file is the only place that holds a pinned version, so other files point here and do not repeat it.
+
+**Kinds.** *Installed*: software that runs on a machine, so the pin is a version and a move needs a test. *Ideas only*: we read it and rewrote what we took; nothing of it runs here, so "update" means re-reading it. *Reference*: documentation or evidence we depend on.
+
+Dates are YYYY-MM-DD. "Due" is the date the next check is owed; a row past its date is reported at the start of work.
+
+| ID | What and why | Kind | Upstream | Pinned or reviewed | Latest seen | Last checked | Every | Due | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| DEP-001 | Graphify: local code knowledge graph, default module `modules/graph/` | Installed | github.com/Graphify-Labs/graphify, PyPI `graphifyy` (double y), Apache-2.0 | **Pinned 0.9.129**, installed with `uv tool install` on the test machine (macOS) on 2026-12-09 and tested ([tests/graph-test.md](tests/graph-test.md)) | 0.9.129 (2026-12-09) | 2026-12-09 | 14 days | 2026-12-23 | Current. Optional extra: ripgrep (`rg`), not installed. Re-read 2026-12-13: the open-source CLI is unchanged (README identical to the 2026-12-09 copy, Apache-2.0, no telemetry). The vendor also sells a hosted product at graphify.com (Free, Pro $10 per month, Teams $20 per seat per month, Enterprise); the README advertises it and the CLI prints a nudge after builds 1, 5 and 20, silenced by `GRAPHIFY_NO_TIPS` or `GRAPHIFY_NO_CTA`. We use neither the hosted graph nor its MCP service |
+| DEP-002 | BMAD Method: source of the cold-reader debate, depth tiers and the acceptance verdict (ideas only; its names and trademark may not be used) | Ideas only | github.com/bmad-code-org/BMAD-METHOD, MIT | Reviewed at v7.2.1 on 2026-12-09 | v7.2.1 (2026-12-07) | 2026-12-09 | 30 days | 2027-01-08 | Current. v7.2 EARS and trace tooling reviewed and not adopted; two verdict rules taken in words ([D05](decisions/d05-debate-default.md), [D06](decisions/d06-ideas-from-other-repos.md)). Main was pushed again on 2026-12-09, after the release; not read |
+| DEP-003 | OpenSpec: source of the "suggest or auto" gate idea and the "not applicable" against "not verified" rule (ideas only) | Ideas only | github.com/Fission-AI/OpenSpec, MIT | Reviewed at v2.3.0 on 2026-12-09 | v2.3.0 (2026-12-02) | 2026-12-09 | 30 days | 2027-01-08 | Current. Lifecycle actions read and not adopted; both borrowed ideas still hold upstream; main has three later commits, none relevant (docs, router, update prompt). See [decisions/d07-narrow-hooks.md](decisions/d07-narrow-hooks.md) and [decisions/d06-ideas-from-other-repos.md](decisions/d06-ideas-from-other-repos.md) |
+| DEP-004 | icm-architect: candidate ideas (walk test, entry file size, Do-not-load lists) | Ideas only | github.com/RinDig/icm-architect, MIT | Read on 2026-12-09, last push 2026-10-24 | Same | 2026-12-09 | 60 days | 2027-02-07 | Current |
+| DEP-005 | mcpfs: candidate idea (tool catalog as files, credential warning) | Ideas only | github.com/openai/mcpfs, Apache-2.0 | Read on 2026-12-09, last push 2026-12-01 | Same | 2026-12-09 | 30 days | 2027-01-08 | Current |
+| DEP-006 | Claude Code documentation on monitoring and hooks: the facts behind the observability design | Reference | code.claude.com/docs/en/monitoring-usage and /hooks | Read 2026-12-09, newest version gate seen v2.1.336, pages undated | Not checked again | 2026-12-09 | 30 days | 2027-01-08 | Current; parts of both pages were only read as summaries. SessionStart hook behavior (exit 127 non-blocking, stdout injected as context) confirmed on Claude Code 2.1.341 on 2026-12-09. PreToolUse behavior (exit 2 with stderr blocks; a hook that fails to start blocks only with `"onFailure": "block"`, v2.1.295 or later) read from the hooks page and confirmed on 2.1.341 on 2026-12-12 |
+| DEP-007 | Papers and benchmarks cited under Sources in [decisions/](decisions/INDEX.md) | Reference | See each row | Each decision page gives its recheck date | n/a | 2026-12-09 | Per row | 2027-03-09 | Current |
+| DEP-008 | Other assistants' documentation: AGENTS.md support, hooks and telemetry (Codex, Gemini CLI, Antigravity, Copilot, Kiro and others), behind [D12](decisions/d12-heartbeat-asked-at-install.md) | Reference | Each vendor's own docs, listed in D12 | Read 2026-12-09; most pages undated | n/a | 2026-12-09 | 60 days | 2027-02-07 | Current; Cursor and Windsurf pages redirected and were not read |
+
+## Rules
+
+1. Add a row when something outside enters the method, in the same change that brings it in. No row, no use.
+2. A check updates "Last checked" and "Due" even when nothing changed, so a silent row is distinguishable from a forgotten one.
+3. "Pinned or reviewed" changes only after the owner approves the move (see the procedure). "Latest seen" is only a fact about upstream.
+4. A source with no row here is not part of the method, whatever the other files say.
