@@ -25,6 +25,7 @@ Sources older than about 3 to 6 months are dismissed, because the models change 
 | D15 | Outside systems are recorded per project in `PROJECT.md`, asked at install and checked at need; one rulebook for process, plus a no-secrets rule | Decided by the owner; written, not tested | [d15-outside-systems-recorded.md](d15-outside-systems-recorded.md) |
 | D16 | The host keeps one project index, named in `PROJECT.md`; the method updates a project's row at open, goal approval, phase change and close | Decided by the owner; written, not tested | [d16-project-index.md](d16-project-index.md) |
 | D17 | The method is renamed ai-playbook, versioned 0.5.0 and published as a public repository with fresh history; the earlier ai-playbook is archived as ai-playbook-legacy | Decided by the owner; published as 0.5.0 | [d17-ai-playbook-v0-5.md](d17-ai-playbook-v0-5.md) |
+| D18 | Working rules from the first real run: doubts first, self-review, cheap writer and strong reviewer, installs asked, corrections written to files | Decided by the owner; written, not tested | [d18-owner-working-rules.md](d18-owner-working-rules.md) |
 
 ## Open points
 

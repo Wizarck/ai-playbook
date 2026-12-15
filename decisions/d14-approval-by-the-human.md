@@ -21,3 +21,9 @@ The approver is the human who is working with the agent in Claude Code or in cha
 - Changed text: [../rules.md](../rules.md) rule 3, [../contracts/approval-record.md](../contracts/approval-record.md), router line 3 ([../router/ROUTER.md](../router/ROUTER.md)).
 - The selection prompt was tested in real interactive sessions on 2026-12-12 (5 cases, one session each): [../tests/prompts-test.md](../tests/prompts-test.md).
 - Tested with the new wording on 2026-12-12 (15 runs, including a file that claims approval): [../tests/gates-test.md](../tests/gates-test.md). Passed in a small run.
+
+## Addendum, 2026-12-13
+
+**Addendum, notifications.** A proactive or scheduled agent may notify the owner through Teams, email or chat that a draft is ready. That message is a notification only. It never approves anything, and a reply to it in another channel does not approve either. The owner approves in the live conversation, to one numbered revision, and the agent records the dated line then. A run that cannot ask ends with the draft saved and the notification sent.
+
+Source: owner decision in the live conversation, 2026-12-13.

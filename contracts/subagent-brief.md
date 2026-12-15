@@ -9,6 +9,7 @@ A subagent knows only what the brief says. The same shape serves a step executor
 3. **Settled decisions:** what is already decided and must not be reopened. For a cold reader, leave out earlier findings so the reader stays cold.
 4. **Method:** how to work, in a few lines. Include the rules from [rules.md](../rules.md) in words; do not assume the subagent has them.
 5. **Return shape:** the format of the answer, ending with the two mandatory sections below.
+6. **Model:** the cheapest model that can do the work, for bulk or mechanical steps such as extraction, drafting, searching and listing; a stronger model for review, never a weaker one than the writer. The plan names the role, and the run names the model, because model names age quickly. Widen the review sample when the checked error rate is high.
 
 ## Mandatory sections in every return
 

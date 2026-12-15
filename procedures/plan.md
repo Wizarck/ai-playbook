@@ -11,8 +11,9 @@ Stub. It holds the agreed structure; the working text is written when the first 
 3. For each step give: owner or agent, dependencies, deliverable, how it is verified, and whether it is a gate.
 4. Mark outward writes (anything that leaves the repository) as gates, with a draft produced before the gate. Check each system the plan touches in the "Outside systems" table of `PROJECT.md` ([contracts/outside-systems.md](../contracts/outside-systems.md)): ask if it is missing or `undecided`, and leave out the steps that need a system recorded as `none`, saying so in the plan.
 5. Mark each gate `suggest` (stop and show) or `auto` (proceed and log). Outward writes are never `auto`.
-6. Have the plan read by a reader who has not seen the goal debate, using the cold-reader brief. An empty review layer is never "clean": it means nobody looked.
-7. Ask for approval of one numbered version. A change after approval is a new revision and needs a new approval line.
+6. Review the draft yourself before anyone else reads it: look for leftovers and contradictions after revisions, for steps that cannot work as written, and for a better way to do the work, checking the current upstream source of every tool or method and dating what you read. Put each doubt that remains to the human as [approval-record.md](../contracts/approval-record.md) says, before step 8.
+7. Have the plan read by a reader who has not seen the goal debate, using the cold-reader brief. An empty review layer is never "clean": it means nobody looked.
+8. Ask for approval of one numbered version. A change after approval is a new revision and needs a new approval line.
 
 ## Rules for this procedure
 

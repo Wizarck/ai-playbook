@@ -23,6 +23,7 @@ Depth tier: Quick | Standard | Thorough
 |---|---|---|---|---|---|---|---|
 
 ## Cited facts to re-verify before applying
+<Tools, models and methods chosen are listed here with the date their upstream source was last read.>
 | Fact | Source | Last checked |
 |---|---|---|
 

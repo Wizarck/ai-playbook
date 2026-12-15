@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1 (2026-12-14)
+
+Working rules from the first real run ([D18](decisions/d18-owner-working-rules.md)):
+
+- Doubts are put to the human first, with pros, cons and a recommendation ([contracts/approval-record.md](contracts/approval-record.md)).
+- The author reviews the plan before anyone else reads it ([procedures/plan.md](procedures/plan.md)).
+- The cheapest capable model writes and a stronger model reviews ([contracts/subagent-brief.md](contracts/subagent-brief.md)).
+- Software installs are asked first and logged (rule 5 in [rules.md](rules.md)).
+- A correction from the owner is written into a committed file ([contracts/state-files.md](contracts/state-files.md)).
+- D14 addendum: a notification from a proactive or scheduled agent (Teams, email, chat) is never an approval, and a reply to it in another channel does not approve either. See [decisions/d14-approval-by-the-human.md](decisions/d14-approval-by-the-human.md).
+
 ## 0.5.0 (2026-12-13)
 
 First public version. The project was called `ai-method` before. It replaces the earlier `ai-playbook`, now archived as `ai-playbook-legacy`.

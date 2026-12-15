@@ -4,7 +4,7 @@ A small, reusable method for AI-assisted analysis and planning work: debate a go
 
 It holds no company-specific knowledge. Domain knowledge (Jira conventions, KPIs, sensitivity labels) stays in the project that uses it.
 
-**Version 0.5.0, early.** The router, the heartbeat, the gate hook and the selection prompts were tested in small runs on Claude Code. The procedures are working outlines until a real goal has gone through them. It succeeds an earlier, larger project that is now archived as `ai-playbook-legacy`; there is no migration path ([decisions/d17-ai-playbook-v0-5.md](decisions/d17-ai-playbook-v0-5.md)).
+**Version 0.5.1, early.** The router, the heartbeat, the gate hook and the selection prompts were tested in small runs on Claude Code. The procedures are working outlines until a real goal has gone through them. It succeeds an earlier, larger project that is now archived as `ai-playbook-legacy`; there is no migration path ([decisions/d17-ai-playbook-v0-5.md](decisions/d17-ai-playbook-v0-5.md)).
 
 | Tested in small runs | Not tested yet |
 |---|---|

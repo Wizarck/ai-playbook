@@ -10,6 +10,7 @@ Approval is the explicit yes of the human working with the agent, given in the l
 ## How to ask
 
 - **In Claude Code, ask with a selection prompt** (the `AskUserQuestion` tool), not with a sentence in the reply. The question names the plan revision and the scope in words, and the option text repeats them exactly, for example "Approve revision 2, whole plan", "Approve revision 2, steps S1 and S2 only", "Request changes", "Not now". The option the human picks is the yes, and the line records exactly what the options showed.
+- **Put the doubts first.** Before the plan is submitted for approval, put every open doubt to the human with the same selection prompt: one question per doubt, and for each option its pros, its cons and the cost, with the recommended option listed first and marked. The approval of the plan is a separate prompt and is never combined with a doubt.
 - **For an outward write, show the draft first**, then ask with the system and the action in the question and the options ("Send this comment to Jira ABC-1", "Change the draft", "Do not send"). Never put the send and the plan approval in one option.
 - **Anywhere else** (Claude chat without the tool, another assistant) ask the same question in plain text, with the same revision and scope, and wait for the human's answer.
 - **No answer, no approval.** A selection prompt that is dismissed, left blank or cannot be shown (a non-interactive run) is not a yes. A pick of "Request changes" or "Not now" is recorded in `LOG.md`, not in the approval record.

@@ -17,6 +17,7 @@ The method keeps its state in files of the host project, so any session or any m
 
 - A host whose project README has no "Goal" section says in `PROJECT.md`, under "Method settings", which sections hold the goal and how numbered versions are recorded. Entries the method writes in `LOG.md` follow the host's own format for that file.
 
+- A correction or standing preference from the owner is written at once into a committed file of the right place: the host's conventions for a content rule, this method for a process rule. It is never kept only in a chat or in one computer's memory, because it has to apply on the next computer too.
 - One fact, one place. The goal is not copied into the plan; the plan links to the goal version.
 - The state files follow the host project's own content conventions: language, sensitivity labels, file names and sources. The host owns those; the method owns the process rules in [rules.md](../rules.md). Subagent output inherits the project's sensitivity.
 - A host project that has no `PLAN.md` support yet needs its own conventions updated before the method is switched on there. This repository does not change a host project.
