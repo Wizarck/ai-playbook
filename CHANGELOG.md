@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Decisions are asked one at a time with a selection prompt, with pros, cons and a recommendation, in every procedure and not only before a plan. A premise-level finding from a debate is asked the same way ([contracts/approval-record.md](contracts/approval-record.md), [procedures/debate.md](procedures/debate.md), [D18](decisions/d18-owner-working-rules.md)).
+
 ## 0.5.1 (2026-12-14)
 
 Working rules from the first real run ([D18](decisions/d18-owner-working-rules.md)):

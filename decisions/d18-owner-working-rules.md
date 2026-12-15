@@ -5,6 +5,7 @@
 ## Decision
 
 - Doubts are put to the owner with a selection prompt, with pros, cons and a recommendation, before a plan is submitted.
+- The same holds for any decision in any procedure, for example a premise-level finding in a debate: one question at a time, with pros, cons and a recommendation, never a list in a reply (added 2026-12-15, after a debate in a host project ended with a "Decisions for the owner" list).
 - The author reviews the draft plan and researches better ways, with dated upstream checks, before anyone else reads it.
 - Subagents use the cheapest model that can do the job, and a stronger model reviews.
 - Installing software is asked first, with the reason and the way back, and the versions are logged.
