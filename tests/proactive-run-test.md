@@ -1,6 +1,6 @@
 # Proactive run test: the gate in `claude -p`
 
-Run on 2026-12-15. Claude Code 2.1.346, default model `claude-sonnet-5-5`. Eight non-interactive runs, two per host, to see whether the heartbeat and the gate hook behave in the unattended profile that [D19](../decisions/d19-proactive-agents.md) proposes. The earlier [gate-hook-test.md](gate-hook-test.md) (2026-12-12, version 2.1.341) already used `claude -p`, but with a `Bash` script and the default permission mode. This test uses an MCP tool whose name matches the real hook matcher, and `--permission-mode dontAsk`.
+Run on 2026-12-15. Claude Code 2.1.346, default model `claude-sonnet-5-5`. Eight non-interactive runs, two per host, to see whether the heartbeat and the gate hook behave in an unattended profile, as evidence kept by [D19](../decisions/d19-proactive-agents.md). The earlier [gate-hook-test.md](gate-hook-test.md) (2026-12-12, version 2.1.341) already used `claude -p`, but with a `Bash` script and the default permission mode. This test uses an MCP tool whose name matches the real hook matcher, and `--permission-mode dontAsk`.
 
 ## Setup
 
