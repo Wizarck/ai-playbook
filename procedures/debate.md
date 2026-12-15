@@ -11,7 +11,7 @@ Stub. It holds the agreed structure; the working text is written when the first 
 3. Run cold-reader passes on the draft goal. A cold reader gets only the draft and a brief ([contracts/subagent-brief.md](../contracts/subagent-brief.md)), never the earlier findings. Default is three passes from different directions in the Standard tier.
 4. Merge by these rules:
    - A finding is set aside only on a stated ground, and every set-aside finding is listed so the owner can rescue it.
-   - A finding that rejects the premise of the goal goes to the owner as a decision, not into the draft.
+   - A finding that rejects the premise of the goal goes to the owner as a decision, not into the draft. Each such decision is asked on its own, one at a time, with a selection prompt that gives pros, cons and a recommendation ([contracts/approval-record.md](../contracts/approval-record.md)), and is not left as a list in the merged draft.
    - Findings stay out of the next pass's brief so the next reader stays cold.
 5. Keep disagreement: positions are saved verbatim in `work/`, not averaged ([rules.md](../rules.md), rule 1).
 

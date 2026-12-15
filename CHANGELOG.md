@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- D19: proactive agents are out of scope for now, with the evidence kept. The D14 rule that a notification never approves stays. Test record: [tests/proactive-run-test.md](tests/proactive-run-test.md).
+- Decisions are asked one at a time with a selection prompt, with pros, cons and a recommendation, in every procedure and not only before a plan. A premise-level finding from a debate is asked the same way ([contracts/approval-record.md](contracts/approval-record.md), [procedures/debate.md](procedures/debate.md), [D18](decisions/d18-owner-working-rules.md)).
+
 ## 0.5.1 (2026-12-14)
 
 Working rules from the first real run ([D18](decisions/d18-owner-working-rules.md)):

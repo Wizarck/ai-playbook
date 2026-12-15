@@ -9,6 +9,7 @@ Records of experiments done on the method itself, so a decision can point to wha
 | Gate hook: the script alone (12 cases) and real sessions (5 hosts, 2 runs each) | 2026-12-12 | Passed; without `onFailure: block` a hook that fails to start lets the write through | [gate-hook-test.md](gate-hook-test.md) |
 | Selection prompts for approvals, a Jira write and opt-ins (interactive, 5 cases) | 2026-12-12 | Passed, one session per case | [prompts-test.md](prompts-test.md) |
 | Heartbeat: health line and missing-line report | 2026-12-09 | Passed, small run | [heartbeat-test.md](heartbeat-test.md) |
+| Proactive run: heartbeat and gate in `claude -p` with `dontAsk` and a deny list (8 runs) | 2026-12-15 | Passed, small run; cloud runs, Duet and Cowork not tested | [proactive-run-test.md](proactive-run-test.md) |
 | Graphify, code-only, in scratch folders | 2026-12-09 | Works offline; empty on Markdown-only | [graph-test.md](graph-test.md) |
 
 ## Rules for any test here
