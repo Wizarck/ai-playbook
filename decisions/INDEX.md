@@ -26,6 +26,7 @@ Sources older than about 3 to 6 months are dismissed, because the models change 
 | D16 | The host keeps one project index, named in `PROJECT.md`; the method updates a project's row at open, goal approval, phase change and close | Decided by the owner; written, not tested | [d16-project-index.md](d16-project-index.md) |
 | D17 | The method is renamed ai-playbook, versioned 0.5.0 and published as a public repository with fresh history; the earlier ai-playbook is archived as ai-playbook-legacy | Decided by the owner; published as 0.5.0 | [d17-ai-playbook-v0-5.md](d17-ai-playbook-v0-5.md) |
 | D18 | Working rules from the first real run: doubts first, self-review, cheap writer and strong reviewer, installs asked, corrections written to files | Decided by the owner; written, not tested | [d18-owner-working-rules.md](d18-owner-working-rules.md) |
+| D19 | Proactive agents read and draft and never approve. `claude -p` with a deny list is the one tested route; cloud tasks, Duet and Cowork are not method hosts until verified | Proposed by the assistant, not decided by the owner; `claude -p` route tested in a small run | [d19-proactive-agents.md](d19-proactive-agents.md) |
 
 ## Open points
 

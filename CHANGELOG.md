@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- D19 (proposed, not decided): proactive agents read and draft and never approve, with `claude -p` and a deny list as the tested route. New test record: [tests/proactive-run-test.md](tests/proactive-run-test.md).
 - Decisions are asked one at a time with a selection prompt, with pros, cons and a recommendation, in every procedure and not only before a plan. A premise-level finding from a debate is asked the same way ([contracts/approval-record.md](contracts/approval-record.md), [procedures/debate.md](procedures/debate.md), [D18](decisions/d18-owner-working-rules.md)).
 
 ## 0.5.1 (2026-12-14)
